@@ -15,7 +15,6 @@ STAGE_DIR=""
 print_status()  { echo "[INFO] $1"; }
 print_error()   { echo "[ERROR] $1" >&2; }
 print_warning() { echo "[WARNING] $1"; }
-print_success() { echo "[SUCCESS] $1"; }
 
 # shellcheck source=make-dpkg.sh
 source "$PROJECT_DIR/make-dpkg.sh"
@@ -104,8 +103,8 @@ setup_fake_source() {
     for binary in asusctl asusd asus-shutdown rog-control-center; do
         printf 'fake %s\n' "$binary" > "$SRC_DIR/target/release/$binary"
         chmod +x "$SRC_DIR/target/release/$binary"
-        # Make these older than the Makefile. Staging must use --old-file rather
-        # than triggering upstream's unfiltered cargo-build prerequisites.
+        # Make these older than the Makefile. Staging must use --old-file to
+        # prevent upstream's unfiltered cargo-build prerequisites.
         touch -d '2000-01-01 UTC' "$SRC_DIR/target/release/$binary"
     done
 

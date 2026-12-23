@@ -116,7 +116,7 @@ jobs:
             ## What's Included
             
             - `install-asus-linux.sh` - Main installation script
-            - `make-dpkg.sh` - Packaging library required by `--dpkg`
+            - `make-dpkg.sh`: packaging library required by `--dpkg`
             - `uninstall-asus-linux.sh` - Installer-managed file cleanup script
             - Full documentation and examples
             

@@ -1,30 +1,30 @@
 #!/bin/bash
-# make-dpkg.sh - Shared .deb packaging logic for asusctl-ogc
+# Shared .deb packaging logic for asusctl-ogc
 #
-# This is a Bash library, not a standalone script. It must be sourced by a
-# caller that provides the following variables and functions:
+# This Bash library must be sourced by a caller that provides these variables
+# and functions:
 #
-# Required variables (must be set before sourcing):
-#   PKG_NAME        - package name (for example, asusctl-ogc)
-#   CACHE_DIR       - directory for the built .deb
-#   SRC_DIR         - asusctl source checkout directory
-#   INSTALL_ROG_GUI - 1 to include the GUI, 0 to skip it
-#   UPSTREAM_URL    - homepage URL for the control file
+# Required variables:
+#   PKG_NAME:        package name, such as asusctl-ogc
+#   CACHE_DIR:       directory for the built .deb
+#   SRC_DIR:         asusctl source checkout directory
+#   INSTALL_ROG_GUI: 1 to include the GUI, 0 to skip it
+#   UPSTREAM_URL:    homepage URL for the control file
 #
-# Required functions (must be defined by the caller):
-#   print_status, print_error, print_warning, print_success
+# Required functions:
+#   print_status, print_error, print_warning
 #
-# Output variables (set by functions in this library):
-#   STAGE_DIR - set by stage_install(), cleaned up by the caller's trap
+# Output variables:
+#   STAGE_DIR: staging directory, removed by the caller's EXIT trap
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     echo "make-dpkg.sh is a library and must be sourced, not executed." >&2
     exit 1
 fi
 
-# Stage the build into a DESTDIR tree using upstream's own install rules, so the
-# file list follows upstream instead of drifting from it. asusd-user is
-# deliberately excluded: this project stopped shipping it in 27.0.0.
+# Stage the build into a DESTDIR tree using upstream's install rules so the
+# file list follows upstream. This project stopped shipping asusd-user in
+# 27.0.0, so staging excludes it.
 stage_install() {
     STAGE_DIR="$(mktemp -d -t asusctl-stage-XXXXXX)"
     # install-data-asusd resolves DESTDIR with realpath, so it must exist first.
@@ -51,17 +51,17 @@ stage_install() {
         make_args+=(--old-file="target/release/$binary")
     done
 
-    # Individual targets rather than the aggregate install target, which always
-    # pulls in asusd-user and the GUI. --old-file prevents upstream prerequisites
-    # from triggering an unfiltered cargo build with ambient toolchain/features.
+    # Use individual targets. The aggregate target pulls in asusd-user and the
+    # GUI. --old-file prevents upstream prerequisites from triggering an
+    # unfiltered cargo build with ambient toolchain settings or features.
     env -u MAKEFLAGS -u MAKEFILES -u DEBUG -u X11 -u STRIP_BINARIES -u VENDORED -u FROZEN \
         make -C "$SRC_DIR" "${make_args[@]}" "${targets[@]}" DESTDIR="$STAGE_DIR" prefix=/usr
 
     install -D -m 0644 "$SRC_DIR/LICENSE" "$STAGE_DIR/usr/share/asusctl/LICENSE"
 }
 
-# Resolve shared library dependencies from the built binaries. Falls back to a
-# conservative list if dpkg-shlibdeps is unavailable or unhappy.
+# Resolve shared library dependencies from the built binaries. Use a
+# conservative list if dpkg-shlibdeps is unavailable or fails.
 resolve_depends() {
     local fallback="libc6, libgcc-s1, libudev1, libdbus-1-3, libssl3 | libssl3t64"
     local shlibdeps_dir binaries depends
@@ -78,8 +78,8 @@ resolve_depends() {
     fi
 
     # dpkg-shlibdeps insists on being run from a tree containing debian/control.
-    # Keep its temporary tree inside STAGE_DIR so the caller's EXIT trap also
-    # cleans it up when setup or dependency resolution fails.
+    # Keep the temporary tree inside STAGE_DIR so the caller's EXIT trap removes
+    # it after setup or dependency resolution failures.
     shlibdeps_dir="$STAGE_DIR/.shlibdeps"
     mkdir -p "$shlibdeps_dir/debian"
     cat > "$shlibdeps_dir/debian/control" <<EOF
@@ -88,7 +88,7 @@ Package: $PKG_NAME
 Architecture: any
 EOF
 
-    # Always remove the temporary directory, including when dpkg-shlibdeps fails.
+    # Remove the temporary directory after success or failure.
     if depends=$(cd "$shlibdeps_dir" && dpkg-shlibdeps -O --ignore-missing-info "${binaries[@]}" 2>/dev/null \
         | sed -n 's/^shlibs:Depends=//p'); then
         :
@@ -138,8 +138,8 @@ Description: Laptop feature control for ASUS ROG and TUF laptops
  upstream package.
 EOF
 
-    # /etc/asusd is deliberately not shipped in the package: it holds user fan
-    # curves, profiles and LED settings, and must survive upgrade and removal.
+    # Do not ship /etc/asusd in the package. It holds user fan curves, profiles,
+    # and LED settings. Upgrades and removal must preserve them.
     cat > "$debian_dir/preinst" <<'EOF'
 #!/bin/sh
 set -e
@@ -166,12 +166,13 @@ if [ "$1" = "configure" ]; then
     udevadm control --reload-rules || true
     gtk-update-icon-cache /usr/share/icons/hicolor/ 2>/dev/null || true
 
-    # asusd.service is static and D-Bus activated. asus-shutdown.service must be
-    # enabled explicitly, including when a previous removal disabled it.
+    # asusd.service is static and D-Bus activated. Enable asus-shutdown.service
+    # explicitly, including after a previous removal disabled it.
     systemctl enable asus-shutdown.service || true
 
-    # Match the plain installer's upgrade policy: never leave a running process
-    # on the previous binary. The installer verifies both services afterwards.
+    # Match the plain installer's upgrade policy. Never leave a running process
+    # on the previous binary. The installer verifies both services after
+    # configuration.
     systemctl restart asusd.service || true
     systemctl restart asus-shutdown.service || true
 fi
@@ -234,8 +235,8 @@ install_deb() {
     sudo apt-get install -y --reinstall "$deb_path"
 }
 
-# A GUI that was already running keeps executing the replaced binary: Linux
-# holds the old inode open, and /proc/PID/exe then reads "... (deleted)".
+# A running GUI keeps executing the replaced binary. Linux holds the old inode
+# open, so /proc/PID/exe reads "... (deleted)".
 warn_stale_gui() {
     local version="$1"
     local pids p

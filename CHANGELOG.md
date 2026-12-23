@@ -8,12 +8,13 @@ and this project follows Linux Mint release versioning with patch numbers.
 ## [Unreleased]
 
 ### Added
-- Installer: add optional `--dpkg` mode, building the pinned asusctl release as `asusctl-ogc` with a Debian package revision so dpkg tracks the installed files.
-- Uninstaller: detect `asusctl-ogc` and remove it through apt before cleaning legacy and optional files.
+- Installer: add `--dpkg` mode. The `asusctl-ogc` package uses a Debian revision so dpkg tracks installed files.
+- Uninstaller: detect `asusctl-ogc` and remove it with `apt-get` before cleaning legacy and optional files.
 
 ### Fixed
-- Installer: check for `make-dpkg.sh` before dependencies or builds, and refuse plain installation over an apt-managed install.
-- Packaging: exclude the discontinued `asusd-user`, include compiled GUI translations, normalize staged systemd units, and stop `asus-shutdown` cleanly on package removal.
+- Installer: check `make-dpkg.sh` before dependencies or builds. Refuse plain installation over an apt-managed install.
+- Packaging: exclude `asusd-user` and include compiled GUI translations.
+- Packaging: normalize staged systemd units and stop `asus-shutdown` during package removal.
 
 ## [27.0.0] - 2026-12-23
 

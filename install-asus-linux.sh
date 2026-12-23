@@ -171,7 +171,7 @@ has_packaged_install() {
 }
 
 # Refuse unsafe or incomplete modes before dependencies, builds, or system
-# changes. In particular, a plain install must never overwrite dpkg-owned files.
+# changes. A plain install must never overwrite dpkg-owned files.
 validate_install_mode() {
     local packaging_library="$SCRIPT_DIR/make-dpkg.sh"
 
@@ -182,12 +182,12 @@ validate_install_mode() {
             return 1
         fi
         if ! bash -n "$packaging_library"; then
-            print_error "make-dpkg.sh has a syntax error; no installation changes were made."
+            print_error "make-dpkg.sh has a syntax error. No installation changes were made."
             return 1
         fi
     elif has_packaged_install; then
         print_error "$PKG_NAME is installed and owns the ASUS files."
-        print_error "Re-run with --dpkg to upgrade it, or remove it with 'sudo apt remove $PKG_NAME' first."
+        print_error "Re-run with --dpkg to upgrade it, or remove it with 'sudo apt-get remove $PKG_NAME' first."
         return 1
     fi
     return 0
@@ -764,8 +764,8 @@ install_asusctl_dpkg() {
 
     stage_install
 
-    # Normalize the staged copies, not the pinned source checkout, so a rerun
-    # does not mistake our own unit fixes for local source modifications.
+    # Normalize staged copies so reruns do not mistake our unit fixes for local
+    # source modifications.
     systemd_version=$(systemctl --version | awk 'NR == 1 { print $2 }')
     for unit in asusd.service asus-shutdown.service; do
         normalized_unit="$STAGE_DIR/usr/lib/systemd/system/$unit.normalized"
@@ -790,7 +790,7 @@ install_asusctl_dpkg() {
     warn_stale_gui "$ASUSCTL_VERSION"
 
     cd "$BASE_DIR"
-    print_status "asusctl $PKG_VERSION installed successfully (managed by apt)."
+    print_status "asusctl $PKG_VERSION installed successfully. dpkg manages the package."
 }
 
 # Install supergfxctl
@@ -825,7 +825,7 @@ install_supergfxctl() {
     print_status "supergfxctl installed successfully."
 }
 
-# Check services, starting them directly only for unmanaged installs.
+# Check services. Only unmanaged installs start them in this function.
 configure_services() {
     print_status "Checking systemd services..."
 
@@ -984,7 +984,7 @@ show_status() {
     fi
     if [[ "$USE_DPKG" == "1" ]]; then
         echo "• Installed package: dpkg-query -W $PKG_NAME"
-        echo "• Remove the package with: sudo apt remove $PKG_NAME"
+        echo "• Remove the package with: sudo apt-get remove $PKG_NAME"
     fi
     echo "• Builds use rustup's stable toolchain without changing your existing default toolchain"
     echo "• Fan curve control depends on laptop model/firmware; inspect 'asusctl info --show-supported'."

@@ -450,11 +450,11 @@ has_packaged_install() {
         | grep -Eq '^[a-z]+ ok (installed|unpacked|half-configured|half-installed|triggers-awaited|triggers-pending)$'
 }
 
-# Let apt remove every package-owned file so dpkg's database stays consistent.
+# Let apt-get remove every package-owned file so dpkg's database stays consistent.
 # The normal cleanup functions then handle supergfxctl and legacy leftovers that
 # are not owned by asusctl-ogc.
 remove_packaged() {
-    print_status "Detected $PKG_NAME package; removing it via apt."
+    print_status "Removing $PKG_NAME with apt-get."
     stop_services
     sudo apt-get remove -y "$PKG_NAME"
     remove_binaries
