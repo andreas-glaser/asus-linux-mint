@@ -80,7 +80,7 @@ jobs:
           echo "✅ asusctl dependency lock matches its pinned hash"
 
           SUPERGFXCTL_LOCK_SHA256=$(sed -n 's/^SUPERGFXCTL_LOCK_SHA256="\([^"]*\)"/\1/p' install-asus-linux.sh)
-          test "$(sha256sum "assets/supergfxctl-$SUPERGFXCTL_VERSION-Cargo.lock" | awk '{print $1}')" = "$SUPERGFXCTL_LOCK_SHA256"
+          test "$(sha256sum "assets/$(sed -n 's#^SUPERGFXCTL_LOCK_URL=".*/\([^/"]*\)"#\1#p' install-asus-linux.sh)" | awk '{print $1}')" = "$SUPERGFXCTL_LOCK_SHA256"
           echo "✅ supergfxctl dependency lock matches its pinned hash"
           
           echo "✅ All external dependencies are accessible"
@@ -220,10 +220,14 @@ jobs:
           cargo install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked
 
       - name: Audit asusctl dependencies
-        run: cargo audit --file assets/asusctl-*-Cargo.lock
+        run: |
+          lock=$(sed -n 's#^ASUSCTL_LOCK_URL=".*/\([^/"]*\)"#\1#p' install-asus-linux.sh)
+          cargo audit --file "assets/$lock"
 
       - name: Audit optional supergfxctl dependencies
-        run: cargo audit --file assets/supergfxctl-*-Cargo.lock
+        run: |
+          lock=$(sed -n 's#^SUPERGFXCTL_LOCK_URL=".*/\([^/"]*\)"#\1#p' install-asus-linux.sh)
+          cargo audit --file "assets/$lock"
 
   documentation-check:
     name: Documentation Validation
