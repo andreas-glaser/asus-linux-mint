@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# ASUS Linux Tools Installation Script for Linux Mint 22.3 and Ubuntu 24.04
+# ASUS Linux Tools Installation Script for Linux Mint 22.3/27 and Ubuntu 24.04/26.04
 # Version: 22.3.3
 #
 # This script installs a tested asusctl release for ASUS laptops.
@@ -8,7 +8,7 @@
 # It will also configure the systemd services to start on boot.
 #
 # Requirements:
-# - Linux Mint 22.3 (primary) or Ubuntu 24.04
+# - Linux Mint 22.3 or 27 (primary), or Ubuntu 24.04 or 26.04
 # - Internet connection for downloading dependencies
 # - Sudo privileges
 # - ASUS ROG/TUF laptop with supported hardware
@@ -29,25 +29,32 @@ set -euo pipefail
 
 # Script configuration
 SCRIPT_VERSION="22.3.3"
-SUPPORTED_MINT_VERSION="22.3"
-SUPPORTED_UBUNTU_VERSION="24.04"
+SUPPORTED_MINT_VERSIONS=("22.3" "27")
+SUPPORTED_UBUNTU_VERSIONS=("24.04" "26.04")
 
 # Pinned upstream revisions. Keeping these immutable prevents an upstream branch
 # change from silently becoming privileged code on user systems.
-ASUSCTL_VERSION="6.3.11"
-ASUSCTL_COMMIT="4d8a45b3bcd36f0434a9e802ad84fc842b13ea63"
+ASUSCTL_VERSION="6.5.0"
+ASUSCTL_COMMIT="ec09e7629da3e4081d9c342e7f323e30158cccfd"
 ASUSCTL_REPO="https://github.com/OpenGamingCollective/asusctl.git"
-ASUSCTL_LOCK_SHA256="92f9f3635b2522c8e407712fe1962ee1d41f46f96827482f31dac57afa821237"
-ASUSCTL_LOCK_URL="https://raw.githubusercontent.com/andreas-glaser/asus-linux-mint/main/assets/asusctl-6.3.11-Cargo.lock"
+# Upstream's own 6.5.0 lock has dependencies with RustSec advisories, so the
+# project supplies the same lock with those dependencies updated.
+ASUSCTL_LOCK_SHA256="7bbfd094e0acc4a35022ae51376e45e75c33093a178c155c02b56cd546df52c1"
+ASUSCTL_LOCK_URL="https://raw.githubusercontent.com/andreas-glaser/asus-linux-mint/main/assets/asusctl-6.5.0-Cargo.lock"
 SUPERGFXCTL_VERSION="5.2.7"
 SUPERGFXCTL_COMMIT="a86383e1b2f32d4f87f8dd47f0d6b06690877c64"
 SUPERGFXCTL_REPO="https://gitlab.com/asus-linux/supergfxctl.git"
-SUPERGFXCTL_LOCK_SHA256="88136ef5d9d64bc023ef6e4504b95c75e5bfb26c55a5fb0299f739a06c6e1ecd"
+SUPERGFXCTL_LOCK_SHA256="7e47716bc39e2923fd06bdf3df2d16d8492dc5e1cd7b8b7faa413b5dd034f7ff"
+# Lock shipped up to 22.3.3; a rerun may still find it in the build directory.
+SUPERGFXCTL_SUPERSEDED_LOCK_SHA256="88136ef5d9d64bc023ef6e4504b95c75e5bfb26c55a5fb0299f739a06c6e1ecd"
 SUPERGFXCTL_LOCK_URL="https://raw.githubusercontent.com/andreas-glaser/asus-linux-mint/main/assets/supergfxctl-5.2.7-Cargo.lock"
 
 # Upstream kernel thresholds for specific components/features.
 SUPERGFXCTL_MIN_KERNEL="6.1"
 ASUS_ARMOURY_MIN_KERNEL="6.19"
+
+# First systemd release that understands every directive in the asusctl units.
+UNIT_HARDENING_MIN_SYSTEMD=258
 
 # Keep build artifacts under the invoking account's registered home directory
 # to constrain the scope of optional recursive cleanup.
@@ -156,6 +163,7 @@ prepare_source_checkout() {
     local repository="$2"
     local expected_commit="$3"
     local expected_lock_hash="$4"
+    local superseded_lock_hash="${5:-}"
     local source_dir="$BASE_DIR/$name"
     local fetched_commit
     local lock_hash
@@ -189,7 +197,7 @@ prepare_source_checkout() {
         lock_status=$(git -C "$source_dir" status --porcelain -- Cargo.lock)
         if [ -n "$lock_status" ] && [ -f "$source_dir/Cargo.lock" ]; then
             lock_hash=$(sha256sum "$source_dir/Cargo.lock" | awk '{print $1}')
-            if [[ "$lock_hash" != "$expected_lock_hash" ]]; then
+            if [[ "$lock_hash" != "$expected_lock_hash" && "$lock_hash" != "$superseded_lock_hash" ]]; then
                 print_error "Refusing to overwrite an unrecognized Cargo.lock in $source_dir"
                 return 1
             fi
@@ -243,14 +251,24 @@ install_verified_dependency_lock() {
     print_status "Verified $component dependency lock ($expected_hash)."
 }
 
-# asusctl 6.3.11's system units contain one directive unavailable in the
-# systemd 255 used by Mint 22.3 and Ubuntu 24.04, and use an invalid non-boolean
-# value for another. Normalize
-# those two lines so the intended control-group protection is actually enabled
-# and systemd does not silently ignore configuration.
+# asusctl's system units use PrivateBPF= and ProtectControlGroups=strict, which
+# need systemd 258 and 257. Mint 22.3 and Ubuntu 24.04 ship systemd 255, which
+# ignores both lines, so drop the first and use the closest supported value for
+# the second. Newer releases get the upstream unit unchanged.
 prepare_supported_systemd_unit() {
     local source_unit="$1"
     local destination_unit="$2"
+    local systemd_version="$3"
+
+    if [[ ! "$systemd_version" =~ ^[0-9]+$ ]]; then
+        print_error "Could not determine the systemd version."
+        return 1
+    fi
+
+    if (( systemd_version >= UNIT_HARDENING_MIN_SYSTEMD )); then
+        cp -- "$source_unit" "$destination_unit"
+        return 0
+    fi
 
     sed \
         -e '/^PrivateBPF=/d' \
@@ -279,6 +297,17 @@ read_release_value() {
     ' "$release_file"
 }
 
+is_listed() {
+    local wanted="$1"
+    local candidate
+    shift
+
+    for candidate in "$@"; do
+        [[ "$candidate" != "$wanted" ]] || return 0
+    done
+    return 1
+}
+
 # Detect only the releases whose dependency and systemd paths this project
 # explicitly validates. Parsing key/value files avoids executing their content.
 detect_supported_distribution() {
@@ -291,8 +320,8 @@ detect_supported_distribution() {
     if [ -f "$mint_info_file" ]; then
         distribution_version=$(read_release_value RELEASE "$mint_info_file")
         mint_edition=$(read_release_value EDITION "$mint_info_file")
-        if [[ "$distribution_version" != "$SUPPORTED_MINT_VERSION" ]]; then
-            print_error "Linux Mint $distribution_version detected. This release supports exactly Linux Mint $SUPPORTED_MINT_VERSION."
+        if ! is_listed "$distribution_version" "${SUPPORTED_MINT_VERSIONS[@]}"; then
+            print_error "Linux Mint $distribution_version detected. Supported releases: ${SUPPORTED_MINT_VERSIONS[*]}."
             return 1
         fi
         DETECTED_DISTRIBUTION="Linux Mint $distribution_version $mint_edition"
@@ -302,14 +331,24 @@ detect_supported_distribution() {
     if [ -f "$os_release_file" ]; then
         distribution_id=$(read_release_value ID "$os_release_file")
         distribution_version=$(read_release_value VERSION_ID "$os_release_file")
-        if [[ "$distribution_id" == "ubuntu" && "$distribution_version" == "$SUPPORTED_UBUNTU_VERSION" ]]; then
+        if [[ "$distribution_id" == "ubuntu" ]] && is_listed "$distribution_version" "${SUPPORTED_UBUNTU_VERSIONS[@]}"; then
             DETECTED_DISTRIBUTION="Ubuntu $distribution_version"
             return 0
         fi
     fi
 
-    print_error "This release supports Linux Mint $SUPPORTED_MINT_VERSION and Ubuntu $SUPPORTED_UBUNTU_VERSION only."
+    print_error "Supported releases: Linux Mint ${SUPPORTED_MINT_VERSIONS[*]} and Ubuntu ${SUPPORTED_UBUNTU_VERSIONS[*]}."
     return 1
+}
+
+# asusd and power-profiles-daemon both write the platform profile. Desktops use
+# power-profiles-daemon for their power mode switch, so leave the choice to the
+# user instead of turning it off here.
+warn_power_profile_conflict() {
+    if systemctl is-active --quiet power-profiles-daemon.service 2>/dev/null; then
+        print_warning "power-profiles-daemon is running. It and asusd can overwrite each other's power profile."
+        print_warning "See 'Power profile keeps changing' in the README for the two ways to resolve this."
+    fi
 }
 
 # Check if running on a supported system
@@ -374,7 +413,7 @@ check_system() {
         local conflicts_found=false
         local pkg
         for pkg in "${conflicting_packages[@]}"; do
-            if dpkg-query -W -f='${db:Status-Abbrev}' "$pkg" 2>/dev/null | grep -q '^ii'; then
+            if [[ "$(dpkg-query -W -f='${db:Status-Abbrev}' "$pkg" 2>/dev/null || true)" == ii* ]]; then
                 print_warning "Conflicting package '$pkg' detected."
                 conflicts_found=true
             fi
@@ -385,7 +424,9 @@ check_system() {
             return 1
         fi
     fi
-    
+
+    warn_power_profile_conflict
+
     # Create build directory
     mkdir -p "$BASE_DIR"
     cd "$BASE_DIR"
@@ -443,6 +484,7 @@ install_dependencies() {
         git \
         build-essential \
         cmake \
+        gettext \
         libclang-dev \
         libudev-dev \
         libdbus-1-dev \
@@ -465,7 +507,7 @@ install_dependencies() {
         print_status "Installing optional GUI build dependencies (rog-control-center)..."
         sudo apt-get install -y \
             libfontconfig1-dev \
-            libfreetype6-dev \
+            libfreetype-dev \
             libexpat1-dev \
             libxkbcommon-dev \
             libx11-dev \
@@ -512,13 +554,44 @@ update_firmware() {
     print_status "Review fwupdmgr output above for the devices and changes actually applied."
 }
 
-# Install asusctl
-install_asusctl() {
-    local normalized_asusd_unit
-    local normalized_shutdown_unit
-    local normalized_unit_dir
+# Releases up to 22.3.3 installed asusd-user. Upstream no longer develops it and
+# its 6.5.0 build fails at startup, so clean it up when upgrading.
+remove_legacy_user_daemon() {
+    local binary="/usr/bin/asusd-user"
+    local unit="/usr/lib/systemd/user/asusd-user.service"
 
-    print_status "Installing asusctl $ASUSCTL_VERSION..."
+    if [ ! -e "$binary" ] && [ ! -e "$unit" ]; then
+        return 0
+    fi
+
+    print_status "Removing the discontinued asusd-user service from an earlier installation..."
+    systemctl --user disable --now asusd-user.service 2>/dev/null || true
+    sudo rm -f "$binary" "$unit"
+    systemctl --user daemon-reload 2>/dev/null || true
+}
+
+# The GUI reads its translations from /usr/share/locale. Compile them from the
+# pinned sources because cargo's build output path differs between versions.
+install_gui_translations() {
+    local source_dir="$1"
+    local staging_dir="$2"
+    local catalog
+    local language
+
+    for catalog in "$source_dir"/*/rog-control-center.po; do
+        language=$(basename "$(dirname "$catalog")")
+        # "en" is the empty extraction template.
+        [[ "$language" != "en" ]] || continue
+        mkdir -p "$staging_dir/$language"
+        msgfmt -o "$staging_dir/$language/rog-control-center.mo" "$catalog"
+        sudo install -D -m 0644 "$staging_dir/$language/rog-control-center.mo" \
+            "/usr/share/locale/$language/LC_MESSAGES/rog-control-center.mo"
+    done
+}
+
+# Fetch, verify, and build the pinned asusctl source without installing it.
+build_asusctl() {
+    print_status "Preparing asusctl $ASUSCTL_VERSION..."
     prepare_source_checkout "asusctl-$ASUSCTL_VERSION" "$ASUSCTL_REPO" "$ASUSCTL_COMMIT" "$ASUSCTL_LOCK_SHA256"
     install_verified_dependency_lock \
         "asusctl" \
@@ -533,17 +606,28 @@ install_asusctl() {
     fi
 
     print_status "Building asusctl (daemon + CLI) (this may take several minutes)..."
-    cargo_stable build --release --locked -p asusctl -p asusd -p asusd-user -p asus-shutdown
+    cargo_stable build --release --locked -p asusctl -p asusd -p asus-shutdown
     if [[ "$INSTALL_ROG_GUI" == "1" ]]; then
         print_status "Building rog-control-center (GUI)..."
         # Linux Mint desktops commonly run X11; enable X11 backend to avoid runtime panics.
         cargo_stable build --release --locked -p rog-control-center --features "rog-control-center/x11"
     fi
+}
+
+# Install asusctl
+install_asusctl() {
+    local normalized_asusd_unit
+    local normalized_shutdown_unit
+    local normalized_unit_dir
+    local systemd_version
+
+    build_asusctl
+    cd "$BASE_DIR/asusctl-$ASUSCTL_VERSION"
 
     print_status "Installing asusctl and asusd..."
+    remove_legacy_user_daemon
     sudo install -D -m 0755 "./target/release/asusctl" "/usr/bin/asusctl"
     sudo install -D -m 0755 "./target/release/asusd" "/usr/bin/asusd"
-    sudo install -D -m 0755 "./target/release/asusd-user" "/usr/bin/asusd-user"
     sudo install -D -m 0755 "./target/release/asus-shutdown" "/usr/bin/asus-shutdown"
 
     # Install system integration files (udev, dbus, systemd, data assets)
@@ -551,13 +635,13 @@ install_asusctl() {
     sudo install -D -m 0644 "./data/asusd.conf" "/usr/share/dbus-1/system.d/asusd.conf"
     normalized_unit_dir="$BASE_DIR/asusctl-$ASUSCTL_VERSION/target/installer-units"
     mkdir -p "$normalized_unit_dir"
+    systemd_version=$(systemctl --version | awk 'NR == 1 { print $2 }')
     normalized_asusd_unit="$normalized_unit_dir/asusd.service"
     normalized_shutdown_unit="$normalized_unit_dir/asus-shutdown.service"
-    prepare_supported_systemd_unit "./data/asusd.service" "$normalized_asusd_unit"
-    prepare_supported_systemd_unit "./data/asus-shutdown.service" "$normalized_shutdown_unit"
+    prepare_supported_systemd_unit "./data/asusd.service" "$normalized_asusd_unit" "$systemd_version"
+    prepare_supported_systemd_unit "./data/asus-shutdown.service" "$normalized_shutdown_unit" "$systemd_version"
     sudo install -D -m 0644 "$normalized_asusd_unit" "/usr/lib/systemd/system/asusd.service"
     sudo install -D -m 0644 "$normalized_shutdown_unit" "/usr/lib/systemd/system/asus-shutdown.service"
-    sudo install -D -m 0644 "./data/asusd-user.service" "/usr/lib/systemd/user/asusd-user.service"
     sudo install -D -m 0644 "./rog-aura/data/aura_support.ron" "/usr/share/asusd/aura_support.ron"
 
     if [ -d "./rog-anime/data/anime" ]; then
@@ -576,6 +660,9 @@ install_asusctl() {
         sudo install -D -m 0644 "./rog-control-center/data/org.opengamingcollective.rog-control-center.desktop" "/usr/share/applications/org.opengamingcollective.rog-control-center.desktop"
         sudo install -D -m 0644 "./rog-control-center/data/rog-control-center.png" "/usr/share/icons/hicolor/512x512/apps/rog-control-center.png"
         sudo install -D -m 0644 "./rog-control-center/data/org.opengamingcollective.rog-control-center.metainfo.xml" "/usr/share/metainfo/org.opengamingcollective.rog-control-center.metainfo.xml"
+
+        install_gui_translations "./rog-control-center/translations" \
+            "$BASE_DIR/asusctl-$ASUSCTL_VERSION/target/installer-translations"
 
         if [ -d "./rog-aura/data/layouts" ]; then
             sudo mkdir -p "/usr/share/rog-gui/layouts"
@@ -611,7 +698,8 @@ install_asusctl() {
 # Install supergfxctl
 install_supergfxctl() {
     print_warning "Installing optional supergfxctl for a specialised GPU workflow."
-    prepare_source_checkout "supergfxctl-$SUPERGFXCTL_VERSION" "$SUPERGFXCTL_REPO" "$SUPERGFXCTL_COMMIT" "$SUPERGFXCTL_LOCK_SHA256"
+    prepare_source_checkout "supergfxctl-$SUPERGFXCTL_VERSION" "$SUPERGFXCTL_REPO" "$SUPERGFXCTL_COMMIT" \
+        "$SUPERGFXCTL_LOCK_SHA256" "$SUPERGFXCTL_SUPERSEDED_LOCK_SHA256"
     install_verified_dependency_lock \
         "supergfxctl" \
         "supergfxctl-$SUPERGFXCTL_VERSION-Cargo.lock" \
@@ -676,22 +764,11 @@ configure_services() {
         print_warning "It is no longer installed by default; use ASUS_INSTALL_SUPERGFXCTL=1 to manage it here."
     fi
     
-    # Enable asusd-user service for current user (user-level)
-    systemctl --user daemon-reload 2>/dev/null || true
-    if systemctl --user cat asusd-user.service &> /dev/null; then
-        systemctl --user enable asusd-user.service 2>/dev/null || true
-        systemctl --user restart asusd-user.service 2>/dev/null || true
-        print_status "asusd-user.service enabled and restarted for current user."
-    else
-        print_warning "asusd-user.service not available in the current session. This is optional but recommended."
-        print_warning "After reboot/login, you can enable it with: systemctl --user enable --now asusd-user.service"
-    fi
-    
     # Mint users invoking this installer already have an administrative group
     # accepted by supergfxctl's D-Bus policy (normally sudo or adm). Do not add
     # broader group memberships automatically.
     if [[ "$INSTALL_SUPERGFXCTL" == "1" ]]; then
-        if id -nG | tr ' ' '\n' | grep -Eq '^(adm|sudo|users|wheel)$'; then
+        if grep -Eq '^(adm|sudo|users|wheel)$' <<< "$(id -nG | tr ' ' '\n')"; then
             print_status "Existing group membership permits supergfxctl D-Bus access."
         else
             print_warning "Your groups do not match supergfxctl's D-Bus policy (adm, sudo, users, or wheel)."
@@ -817,7 +894,7 @@ show_status() {
 # Main installation flow
 main() {
     print_header
-    print_status "Starting ASUS Linux tools installation for Linux Mint $SUPPORTED_MINT_VERSION / Ubuntu $SUPPORTED_UBUNTU_VERSION..."
+    print_status "Starting ASUS Linux tools installation..."
     print_status "Script version: $SCRIPT_VERSION"
     echo
 

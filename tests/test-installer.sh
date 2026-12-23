@@ -26,11 +26,11 @@ assert_false() {
     fi
 }
 
-[[ "$ASUSCTL_VERSION" == "6.3.11" ]] || fail "unexpected asusctl version"
+[[ "$ASUSCTL_VERSION" == "6.5.0" ]] || fail "unexpected asusctl version"
 [[ "$SCRIPT_VERSION" == "22.3.3" ]] || fail "unexpected installer release version"
-[[ "$SUPPORTED_MINT_VERSION" == "22.3" ]] || fail "unexpected supported Mint release"
-[[ "$SUPPORTED_UBUNTU_VERSION" == "24.04" ]] || fail "unexpected supported Ubuntu release"
-[[ "$ASUSCTL_COMMIT" == "4d8a45b3bcd36f0434a9e802ad84fc842b13ea63" ]] || fail "unexpected asusctl commit"
+[[ "${SUPPORTED_MINT_VERSIONS[*]}" == "22.3 27" ]] || fail "unexpected supported Mint release"
+[[ "${SUPPORTED_UBUNTU_VERSIONS[*]}" == "24.04 26.04" ]] || fail "unexpected supported Ubuntu release"
+[[ "$ASUSCTL_COMMIT" == "ec09e7629da3e4081d9c342e7f323e30158cccfd" ]] || fail "unexpected asusctl commit"
 [[ "$SUPERGFXCTL_VERSION" == "5.2.7" ]] || fail "unexpected supergfxctl version"
 [[ "$SUPERGFXCTL_COMMIT" == "a86383e1b2f32d4f87f8dd47f0d6b06690877c64" ]] || fail "unexpected supergfxctl commit"
 [[ "$SUPERGFXCTL_MIN_KERNEL" == "6.1" ]] || fail "unexpected supergfxctl kernel threshold"
@@ -48,6 +48,13 @@ if ! grep -Fq 'sudo systemctl restart asusd.service' "$PROJECT_DIR/install-asus-
 fi
 if grep -Fq 'systemctl enable --now asusd.service' "$PROJECT_DIR/install-asus-linux.sh"; then
     fail "enable --now does not restart an already-running asusd during an upgrade"
+fi
+
+if grep -Eq -- '-p asusd-user|install .*asusd-user' "$PROJECT_DIR/install-asus-linux.sh"; then
+    fail "the discontinued asusd-user daemon must not be built or installed"
+fi
+if ! grep -Eq '^[[:space:]]+gettext \\$' "$PROJECT_DIR/install-asus-linux.sh"; then
+    fail "asusctl builds need msgfmt from the gettext package"
 fi
 
 for managed_path in \
@@ -123,12 +130,17 @@ printf '%s\n' \
     'PrivateBPF=true' \
     'ProtectControlGroups=strict' \
     'ProtectSystem=strict' > "$unit_source"
-prepare_supported_systemd_unit "$unit_source" "$unit_destination"
+prepare_supported_systemd_unit "$unit_source" "$unit_destination" 255
 assert_false "unsupported PrivateBPF directive must be removed" grep -q '^PrivateBPF=' "$unit_destination"
 grep -q '^ProtectControlGroups=true$' "$unit_destination" \
     || fail "control-group protection was not normalized to a valid boolean"
 grep -q '^ProtectSystem=strict$' "$unit_destination" \
     || fail "unrelated systemd hardening directives must be preserved"
+prepare_supported_systemd_unit "$unit_source" "$unit_destination" 259
+cmp -s "$unit_source" "$unit_destination" \
+    || fail "systemd releases that support every directive must get the upstream unit unchanged"
+assert_false "an unknown systemd version must be rejected" \
+    prepare_supported_systemd_unit "$unit_source" "$unit_destination" ""
 
 mint_info="$test_root/linuxmint-info"
 os_release="$test_root/os-release"
@@ -137,6 +149,17 @@ assert_true "Mint 22.3 must be accepted" detect_supported_distribution "$mint_in
 [[ "$DETECTED_DISTRIBUTION" == "Linux Mint 22.3 Cinnamon" ]] \
     || fail "Mint release was not identified correctly"
 
+printf '%s\n' 'RELEASE=27' 'EDITION="Cinnamon"' > "$mint_info"
+assert_true "Mint 27 must be accepted" detect_supported_distribution "$mint_info" "$os_release"
+[[ "$DETECTED_DISTRIBUTION" == "Linux Mint 27 Cinnamon" ]] \
+    || fail "Mint 27 was not identified correctly"
+
+for unsupported_release in 22.2 27.1 2 "22.3 27" ""; do
+    printf 'RELEASE=%s\n' "$unsupported_release" > "$mint_info"
+    assert_false "Mint '$unsupported_release' must be rejected" \
+        detect_supported_distribution "$mint_info" "$os_release"
+done
+
 rm -f "$mint_info"
 printf '%s\n' 'ID=ubuntu' 'VERSION_ID="24.04"' > "$os_release"
 assert_true "Ubuntu 24.04 must be accepted" detect_supported_distribution "$mint_info" "$os_release"
@@ -144,6 +167,9 @@ assert_true "Ubuntu 24.04 must be accepted" detect_supported_distribution "$mint
     || fail "Ubuntu release was not identified correctly"
 
 printf '%s\n' 'ID=ubuntu' 'VERSION_ID="26.04"' > "$os_release"
+assert_true "Ubuntu 26.04 must be accepted" detect_supported_distribution "$mint_info" "$os_release"
+
+printf '%s\n' 'ID=ubuntu' 'VERSION_ID="25.10"' > "$os_release"
 assert_false "unvalidated Ubuntu releases must be rejected" \
     detect_supported_distribution "$mint_info" "$os_release"
 
@@ -174,6 +200,9 @@ assert_true "a rerun must accept the exact installer-supplied lock" \
 printf 'tampered lock\n' > "$BASE_DIR/component/Cargo.lock"
 assert_false "a modified installer lock must not be overwritten" \
     prepare_source_checkout "component" "$upstream" "$expected_commit" "$ASUSCTL_LOCK_SHA256"
+superseded_lock_hash=$(sha256sum "$BASE_DIR/component/Cargo.lock" | awk '{print $1}')
+assert_true "a lock shipped by an earlier installer release must be accepted" \
+    prepare_source_checkout "component" "$upstream" "$expected_commit" "$ASUSCTL_LOCK_SHA256" "$superseded_lock_hash"
 install -m 0644 "$PROJECT_DIR/assets/asusctl-$ASUSCTL_VERSION-Cargo.lock" "$BASE_DIR/component/Cargo.lock"
 
 touch "$BASE_DIR/component/local-change"

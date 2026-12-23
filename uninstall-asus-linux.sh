@@ -1,13 +1,13 @@
 #!/bin/bash
 
-# ASUS Linux Tools Uninstall Script for Linux Mint 22.3 and Ubuntu 24.04
+# ASUS Linux Tools Uninstall Script for Linux Mint 22.3/27 and Ubuntu 24.04/26.04
 # Version: 22.3.3
 #
 # This script removes asusctl, optional/legacy supergfxctl, and files managed
 # by install-asus-linux.sh. User-customised asusd settings are opt-in cleanup.
 #
 # Requirements:
-# - Linux Mint 22.3 or Ubuntu 24.04
+# - Linux Mint 22.3 or 27, or Ubuntu 24.04 or 26.04
 # - Sudo privileges
 # - Previously installed asusctl/supergfxctl via install-asus-linux.sh
 # 
@@ -97,7 +97,7 @@ validate_build_directory() {
 confirm_uninstall() {
     print_warning "This will remove files managed by the ASUS Linux tools installer:"
     echo "  • asusctl binaries and optional/legacy supergfxctl binaries"
-    echo "  • All systemd services (asusd, asus-shutdown, asusd-user, and optional supergfxd)"
+    echo "  • All systemd services (asusd, asus-shutdown, and legacy asusd-user or optional supergfxd)"
     echo "  • Configuration files and udev rules"
     echo "  • Desktop files and icons"
     echo "  • asusd runtime configuration directory (optional)"
@@ -116,7 +116,7 @@ confirm_uninstall() {
 stop_services() {
     print_status "Stopping and disabling ASUS services..."
     
-    # Stop and disable asusd-user service (user-level)
+    # Installed by releases up to 22.3.3 (user-level)
     if systemctl --user cat asusd-user.service &> /dev/null; then
         systemctl --user stop asusd-user.service 2>/dev/null || true
         systemctl --user disable asusd-user.service 2>/dev/null || true
@@ -329,6 +329,14 @@ remove_desktop_files() {
         fi
     done
     
+    local translation
+    for translation in /usr/share/locale/*/LC_MESSAGES/rog-control-center.mo; do
+        if [ -f "$translation" ]; then
+            sudo rm -f "$translation"
+            print_status "✓ Removed $translation"
+        fi
+    done
+
     # Update icon cache
     sudo gtk-update-icon-cache /usr/share/icons/hicolor/ 2>/dev/null || true
 }

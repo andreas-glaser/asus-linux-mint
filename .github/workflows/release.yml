@@ -117,7 +117,7 @@ jobs:
             
             ---
             
-            **Requirements:** Linux Mint 22.3 (primary) or Ubuntu 24.04 (secondary), ASUS ROG/TUF laptop, sudo privileges
+            **Requirements:** Linux Mint 22.3 or 27 (primary), or Ubuntu 24.04 or 26.04 (secondary), ASUS ROG/TUF laptop, sudo privileges
           files: |
             release-assets/*
           draft: false

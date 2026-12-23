@@ -1,35 +1,35 @@
 # ASUS Linux Tools Installer for Linux Mint
 
-An automated installer for [asusctl](https://github.com/OpenGamingCollective/asusctl) 6.3.11 - the latest published stable release as of August 9, 2026 - on supported ASUS ROG/TUF laptops. **Linux Mint 22.3 is the primary target**; Ubuntu 24.04 is a secondary compatibility target. The specialised [supergfxctl](https://gitlab.com/asus-linux/supergfxctl) daemon is available as an explicit opt-in.
+An automated installer for [asusctl](https://github.com/OpenGamingCollective/asusctl) 6.5.0 - the latest published stable release as of December 23, 2026 - on supported ASUS ROG/TUF laptops. **Linux Mint 22.3 and 27 are the primary targets**; Ubuntu 24.04 and 26.04 are secondary compatibility targets. The specialised [supergfxctl](https://gitlab.com/asus-linux/supergfxctl) daemon is available as an explicit opt-in.
 
 ## 🚀 Features
 
-- **Pinned installation** of asusctl 6.3.11 with a hash-verified dependency lock
+- **Pinned installation** of asusctl 6.5.0 with a hash-verified dependency lock
 - **Optional system firmware updates** via fwupd
 - **Kernel compatibility checking** without changing installed kernels
 - **Build dependency installation** limited to packages used by the selected components
 - **GPU mode handling** through ROG Control Center and the asus-shutdown service
 - **Optional supergfxctl** for VFIO, eGPU, dGPU suspend, and monitoring workflows
 - **Fail-fast error handling** with explicit verification
-- **Linux Mint 22.3 support** and a narrowly checked Ubuntu 24.04 compatibility path
+- **Linux Mint 22.3 and 27 support** and a narrowly checked Ubuntu 24.04 and 26.04 compatibility path
 - **Guided uninstallation** of installer-managed files, including legacy cleanup
 - **ASUS ROG/TUF controls** where supported by the laptop model, firmware, and kernel
 
 ## 📋 Requirements
 
-- **Linux Mint 22.3** (Cinnamon, MATE, or Xfce edition; primary target) or **Ubuntu 24.04** (secondary target)
+- **Linux Mint 22.3 or 27** (Cinnamon, MATE, or Xfce edition; primary targets) or **Ubuntu 24.04 or 26.04** (secondary targets)
 - **ASUS ROG/TUF laptop** with compatible hardware
 - **Internet connection** for downloading dependencies
 - **Sudo privileges** for system modifications
 
 ## 🧰 Kernel
 
-- Linux Mint 22.3's supported HWE stack already supplies a modern signed kernel. This installer checks the running version and leaves kernel installation and updates to Mint's Update Manager.
+- Linux Mint 22.3's supported HWE stack and Linux Mint 27 already supply a modern signed kernel. This installer checks the running version and leaves kernel installation and updates to Mint's Update Manager.
 - Upstream recommends staying on the latest supported kernel because ASUS driver work is ongoing. TDP/PPT controls using `asus-armoury` require Linux 6.19 or later, while optional supergfxctl requires Linux 6.1 or later. Available controls still depend on the exact laptop and firmware.
 
 On Mint, review or install a newer supported HWE kernel in **Update Manager → View → Linux Kernels**. On Ubuntu, use its repository-supported kernel updates through **Software Updater**.
 
-The complete pinned source and dependency build is tested in a clean Ubuntu 24.04 environment. Hardware/service validation is performed on Mint first, so Ubuntu is not claimed to have identical hardware coverage until that is tested on an installed Ubuntu system.
+CI builds the complete pinned source in clean Ubuntu 24.04 and 26.04 environments, the package bases of Mint 22.3 and 27. Hardware validation so far was done on Mint 22.3 with asusctl 6.3.11. asusctl 6.5.0 and Mint 27 are build-tested but not yet confirmed on a laptop by this project, so reports from Mint 27 users are welcome.
 
 ## 🛠️ Installation
 
@@ -79,7 +79,7 @@ ASUS_INSTALL_ROG_GUI=0 ./install-asus-linux.sh
 
 ### Optional: Install supergfxctl
 
-`supergfxctl` 5.2.7 (the latest published stable release as of August 9, 2026) is not installed by default. Its upstream documentation recommends it only for systems that cannot suspend the dGPU, VFIO passthrough, GPU monitoring, hotplug/eGPU, or similar specialised workflows.
+`supergfxctl` 5.2.7 (the latest published stable release as of December 23, 2026) is not installed by default. Its upstream documentation recommends it only for systems that cannot suspend the dGPU, VFIO passthrough, GPU monitoring, hotplug/eGPU, or similar specialised workflows.
 
 ```bash
 ASUS_INSTALL_SUPERGFXCTL=1 ./install-asus-linux.sh
@@ -106,7 +106,7 @@ ASUS_UPDATE_FIRMWARE=1 ./install-asus-linux.sh
 - **Build dependencies** - All required development packages
 
 ### System Configuration
-- **systemd services** - asusd, asus-shutdown, and asusd-user; optionally supergfxd
+- **systemd services** - asusd and asus-shutdown; optionally supergfxd
 - **udev rules** - Hardware detection and device permissions
 - **DBus configuration** - Inter-process communication setup
 - **Firmware updates** - Only when explicitly enabled
@@ -194,7 +194,7 @@ chmod +x uninstall-asus-linux.sh
 
 ## 🔐 Security and Maintenance
 
-Upstream source revisions and dependency locks are pinned and verified before building, and CI checks weekly that the selected releases are still the latest published stable versions. RustSec found no known vulnerabilities in either lock on August 9, 2026. It did report maintenance warnings for four asusctl dependencies (`bincode`, `paste`, `rustybuzz`, and `ttf-parser`) and one optional supergfxctl dependency (`gumdrop`); those require upstream dependency changes and are not represented here as resolved vulnerabilities.
+Upstream source revisions and dependency locks are pinned and verified before building, and CI checks weekly that the selected releases are still the latest published stable versions. RustSec found no known vulnerabilities in either lock on December 23, 2026. The locks update dependencies that have open advisories in the upstream releases. RustSec still warns about unmaintained, unsound, or yanked dependencies in both locks (for example `bincode`, `chrono`, `gettext-rs`, and `gumdrop`); those require upstream changes and are not represented here as resolved vulnerabilities. The CI audit job lists them all.
 
 No installer can guarantee absolute security or compatibility across every firmware and laptop model. Firmware updates and supergfxctl therefore remain explicit opt-ins, and hardware testing should be performed with a working kernel available as a fallback.
 
@@ -223,6 +223,28 @@ sudo systemctl status asus-shutdown
 
 # Reboot after GPU mode changes
 sudo reboot
+```
+
+**Power profile keeps changing:**
+
+`asusd` and `power-profiles-daemon` both control the platform profile and can overwrite each other. Pick one of them.
+
+To keep your desktop's power mode switch, let `power-profiles-daemon` do it. Set these values in `/etc/asusd/asusd.ron`, then restart asusd with `sudo systemctl restart asusd`:
+
+```ron
+change_platform_profile_on_ac: false,
+change_platform_profile_on_battery: false,
+platform_profile_linked_epp: false,
+```
+
+To let `asusd` do it, mask `power-profiles-daemon`. Disabling it is not enough because the desktop can start it again over D-Bus. The desktop's power mode switch stops working; use `asusctl profile` or ROG Control Center instead.
+
+```bash
+sudo systemctl mask --now power-profiles-daemon.service
+
+# Undo
+sudo systemctl unmask power-profiles-daemon.service
+sudo systemctl enable --now power-profiles-daemon.service
 ```
 
 **Screen brightness is stuck dim or the slider does nothing (Cinnamon/X11):**

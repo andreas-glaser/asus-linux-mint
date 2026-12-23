@@ -124,6 +124,7 @@ jobs:
         container: 
           - ubuntu:22.04
           - ubuntu:24.04
+          - ubuntu:26.04
           - debian:12
     container: ${{ matrix.container }}
     steps:
@@ -140,6 +141,39 @@ jobs:
           bash tests/test-installer.sh
           bash tests/test-uninstaller.sh
 
+  pinned-build:
+    name: Pinned asusctl Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Package bases of Linux Mint 22.3 and 27
+        container:
+          - ubuntu:24.04
+          - ubuntu:26.04
+    container: ${{ matrix.container }}
+    steps:
+      - name: Install bootstrap packages
+        run: |
+          apt-get update
+          apt-get install -y sudo git curl ca-certificates
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build with the installer's own steps
+        shell: bash
+        run: |
+          set -euo pipefail
+          source ./install-asus-linux.sh
+          validate_configuration
+          mkdir -p "$BASE_DIR"
+          install_dependencies
+          install_rust
+          build_asusctl
+          ./target/release/asusctl --help > /dev/null
+
   security-scan:
     name: Installer Security Contracts
     runs-on: ubuntu-latest
@@ -151,12 +185,23 @@ jobs:
         run: |
           set -euo pipefail
 
-          ! grep -RE 'curl[^|]*\|[[:space:]]*(ba)?sh' --include='*.sh' --include='*.md' .
-          ! grep -RE 'wget[^|]*\|[[:space:]]*(sudo[[:space:]]+)?(ba)?sh' --include='*.sh' --include='*.md' .
-          ! grep -RE 'http://.*\.(sh|bash|tar|zip)' --include='*.sh' .
-          ! grep -RE 'git[[:space:]]+reset[[:space:]]+--hard|git[[:space:]]+fetch[[:space:]]+--all' --include='*.sh' .
-          ! grep -RE 'sudo[[:space:]]+(usermod|gpasswd)' --include='*.sh' .
-          ! grep -RE 'uses:.*@(main|master|v[0-9]+)$' .github/workflows
+          # "! cmd" does not trigger errexit, so fail explicitly. grep exits
+          # with 1 only when it ran and found nothing.
+          forbid() {
+            local status=0
+            "$@" || status=$?
+            if [ "$status" -ne 1 ]; then
+              echo "ERROR: forbidden pattern found or check failed: $*" >&2
+              exit 1
+            fi
+          }
+
+          forbid grep -RE 'curl[^|]*\|[[:space:]]*(ba)?sh' --include='*.sh' --include='*.md' .
+          forbid grep -RE 'wget[^|]*\|[[:space:]]*(sudo[[:space:]]+)?(ba)?sh' --include='*.sh' --include='*.md' .
+          forbid grep -RE 'http://.*\.(sh|bash|tar|zip)' --include='*.sh' .
+          forbid grep -RE 'git[[:space:]]+reset[[:space:]]+--hard|git[[:space:]]+fetch[[:space:]]+--all' --include='*.sh' .
+          forbid grep -RE 'sudo[[:space:]]+(usermod|gpasswd)' --include='*.sh' .
+          forbid grep -RE 'uses:.*@(main|master|v[0-9]+)$' .github/workflows
           grep -q '^INSTALL_SUPERGFXCTL="${ASUS_INSTALL_SUPERGFXCTL:-0}"$' install-asus-linux.sh
           grep -q '^UPDATE_FIRMWARE="${ASUS_UPDATE_FIRMWARE:-0}"$' install-asus-linux.sh
           echo "✅ Installer security contracts passed"
@@ -175,10 +220,10 @@ jobs:
           cargo install cargo-audit --version "$CARGO_AUDIT_VERSION" --locked
 
       - name: Audit asusctl dependencies
-        run: cargo audit --file assets/asusctl-6.3.11-Cargo.lock
+        run: cargo audit --file assets/asusctl-*-Cargo.lock
 
       - name: Audit optional supergfxctl dependencies
-        run: cargo audit --file assets/supergfxctl-5.2.7-Cargo.lock
+        run: cargo audit --file assets/supergfxctl-*-Cargo.lock
 
   documentation-check:
     name: Documentation Validation
