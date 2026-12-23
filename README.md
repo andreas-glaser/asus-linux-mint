@@ -5,6 +5,7 @@ An automated installer for [asusctl](https://github.com/OpenGamingCollective/asu
 ## 🚀 Features
 
 - **Pinned installation** of asusctl 6.5.0 with a hash-verified dependency lock
+- **Optional apt packaging** through `--dpkg`, with dpkg owning the installed files
 - **Optional system firmware updates** via fwupd
 - **Kernel compatibility checking** without changing installed kernels
 - **Build dependency installation** limited to packages used by the selected components
@@ -44,6 +45,24 @@ chmod +x install-asus-linux.sh
 ```
 
 Reviewing the downloaded script is important because the installer uses `sudo` to add system services and hardware-control tools.
+
+### Optional: Install as an apt-managed package
+
+Use `--dpkg` to install the same pinned build as `asusctl-ogc` instead of copying files manually. The package version includes a Debian revision (`6.5.0-1`), so packaging fixes can be released without changing the upstream asusctl version. The built package is kept in `packages/` below the build directory, and `/etc/asusd` remains outside the package so your settings survive upgrades and removal.
+
+`--dpkg` requires `make-dpkg.sh` beside the installer. Download both from the same release:
+
+```bash
+curl --proto '=https' --tlsv1.2 -fLo install-asus-linux.sh \
+  https://github.com/andreas-glaser/asus-linux-mint/releases/latest/download/install-asus-linux.sh
+curl --proto '=https' --tlsv1.2 -fLo make-dpkg.sh \
+  https://github.com/andreas-glaser/asus-linux-mint/releases/latest/download/make-dpkg.sh
+less install-asus-linux.sh make-dpkg.sh
+chmod +x install-asus-linux.sh
+./install-asus-linux.sh --dpkg
+```
+
+The installer checks for the library before installing dependencies or building. If `asusctl-ogc` is already installed, plain mode stops rather than overwriting dpkg-owned files; use `--dpkg` to upgrade it or remove it with `sudo apt remove asusctl-ogc` first.
 
 ### Alternative Downloader
 
@@ -180,6 +199,7 @@ chmod +x uninstall-asus-linux.sh
 
 ### What Gets Removed
 - Installer-managed ASUS Linux tool binaries
+- The `asusctl-ogc` apt package, when present, removed through apt
 - Installer-managed system services and integration files
 - Desktop applications and icons
 - Optional: legacy nouveau blacklist configuration created by older releases

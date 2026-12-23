@@ -26,6 +26,7 @@ set -euo pipefail
 SCRIPT_VERSION="27.0.0"
 ACCOUNT_HOME=$(getent passwd "$(id -u)" | cut -d: -f6)
 BASE_DIR="${ASUS_BUILD_DIR:-$ACCOUNT_HOME/.local/src/asus-linux}"
+PKG_NAME="asusctl-ogc"
 
 # Function for colored output
 print_status() {
@@ -97,6 +98,7 @@ validate_build_directory() {
 confirm_uninstall() {
     print_warning "This will remove files managed by the ASUS Linux tools installer:"
     echo "  • asusctl binaries and optional/legacy supergfxctl binaries"
+    echo "  • The asusctl-ogc apt package, when present"
     echo "  • All systemd services (asusd, asus-shutdown, and legacy asusd-user or optional supergfxd)"
     echo "  • Configuration files and udev rules"
     echo "  • Desktop files and icons"
@@ -364,6 +366,11 @@ verify_removal() {
     local services_found=false
     local binary_path
     local service
+
+    if has_packaged_install; then
+        print_warning "⚠ $PKG_NAME is still installed"
+        issues_found=true
+    fi
     
     # Check only binary paths managed by this installer. A separately managed
     # /usr/local installation is outside this uninstaller's scope.
@@ -438,6 +445,23 @@ show_completion() {
     print_warning "To reinstall, visit: https://github.com/andreas-glaser/asus-linux-mint"
 }
 
+has_packaged_install() {
+    dpkg-query -W -f='${Status}' "$PKG_NAME" 2>/dev/null \
+        | grep -Eq '^[a-z]+ ok (installed|unpacked|half-configured|half-installed|triggers-awaited|triggers-pending)$'
+}
+
+# Let apt remove every package-owned file so dpkg's database stays consistent.
+# The normal cleanup functions then handle supergfxctl and legacy leftovers that
+# are not owned by asusctl-ogc.
+remove_packaged() {
+    print_status "Detected $PKG_NAME package; removing it via apt."
+    stop_services
+    sudo apt-get remove -y "$PKG_NAME"
+    remove_binaries
+    remove_service_files
+    remove_config_files
+}
+
 # Main uninstall flow
 main() {
     print_header
@@ -453,10 +477,14 @@ main() {
 
     validate_build_directory
     confirm_uninstall
-    stop_services
-    remove_binaries
-    remove_service_files
-    remove_config_files
+    if has_packaged_install; then
+        remove_packaged
+    else
+        stop_services
+        remove_binaries
+        remove_service_files
+        remove_config_files
+    fi
     remove_asusd_config
     remove_nouveau_blacklist
     remove_desktop_files

@@ -19,6 +19,9 @@
 #   less install-asus-linux.sh
 #   chmod +x install-asus-linux.sh
 #   ./install-asus-linux.sh
+#   ./install-asus-linux.sh --dpkg
+#
+# --dpkg also needs make-dpkg.sh beside this script. Release assets include both.
 # 
 # To use a custom build directory:
 #   ASUS_BUILD_DIR="/path/to/custom/dir" ./install-asus-linux.sh
@@ -31,6 +34,9 @@ set -euo pipefail
 SCRIPT_VERSION="27.0.0"
 SUPPORTED_MINT_VERSIONS=("22.3" "27")
 SUPPORTED_UBUNTU_VERSIONS=("24.04" "26.04")
+PKG_NAME="asusctl-ogc"
+# Bump when packaging changes without a new upstream asusctl release.
+PKG_REVISION="1"
 
 # Released installers download their lock from the main branch, so never change or
 # remove a published lock in assets/. Add a new file for every update instead.
@@ -38,8 +44,10 @@ SUPPORTED_UBUNTU_VERSIONS=("24.04" "26.04")
 # Pinned upstream revisions. Keeping these immutable prevents an upstream branch
 # change from silently becoming privileged code on user systems.
 ASUSCTL_VERSION="6.5.0"
+PKG_VERSION="${ASUSCTL_VERSION}-${PKG_REVISION}"
 ASUSCTL_COMMIT="ec09e7629da3e4081d9c342e7f323e30158cccfd"
 ASUSCTL_REPO="https://github.com/OpenGamingCollective/asusctl.git"
+UPSTREAM_URL="https://github.com/OpenGamingCollective/asusctl"
 # Upstream's own 6.5.0 lock has dependencies with RustSec advisories, so the
 # project supplies the same lock with those dependencies updated.
 ASUSCTL_LOCK_SHA256="7bbfd094e0acc4a35022ae51376e45e75c33093a178c155c02b56cd546df52c1"
@@ -63,6 +71,7 @@ UNIT_HARDENING_MIN_SYSTEMD=258
 # to constrain the scope of optional recursive cleanup.
 ACCOUNT_HOME=$(getent passwd "$(id -u)" | cut -d: -f6)
 BASE_DIR="${ASUS_BUILD_DIR:-$ACCOUNT_HOME/.local/src/asus-linux}"
+CACHE_DIR="$BASE_DIR/packages"
 SCRIPT_DIR=""
 if ! SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P); then
     SCRIPT_DIR=""
@@ -81,10 +90,15 @@ INSTALL_SUPERGFXCTL="${ASUS_INSTALL_SUPERGFXCTL:-0}"
 UPDATE_FIRMWARE="${ASUS_UPDATE_FIRMWARE:-0}"
 RUST_TOOLCHAIN_BIN=""
 DETECTED_DISTRIBUTION=""
+STAGE_DIR=""
+USE_DPKG=0
 
 # Cleanup function for graceful error handling
 cleanup() {
     local exit_code=$?
+    if [[ -n "$STAGE_DIR" && -d "$STAGE_DIR" ]]; then
+        rm -rf -- "$STAGE_DIR"
+    fi
     if [ $exit_code -ne 0 ]; then
         print_error "Installation failed. You can try running the script again."
         print_error "Build directory: $BASE_DIR"
@@ -149,6 +163,34 @@ validate_configuration() {
         print_error "ASUS_BUILD_DIR must remain below your account home: $canonical_home"
         return 1
     fi
+}
+
+has_packaged_install() {
+    dpkg-query -W -f='${Status}' "$PKG_NAME" 2>/dev/null \
+        | grep -Eq '^[a-z]+ ok (installed|unpacked|half-configured|half-installed|triggers-awaited|triggers-pending)$'
+}
+
+# Refuse unsafe or incomplete modes before dependencies, builds, or system
+# changes. In particular, a plain install must never overwrite dpkg-owned files.
+validate_install_mode() {
+    local packaging_library="$SCRIPT_DIR/make-dpkg.sh"
+
+    if [[ "$USE_DPKG" == "1" ]]; then
+        if [[ ! -f "$packaging_library" || ! -r "$packaging_library" ]]; then
+            print_error "--dpkg requires make-dpkg.sh beside this installer."
+            print_error "Download both scripts from the same release, or run from a repository checkout."
+            return 1
+        fi
+        if ! bash -n "$packaging_library"; then
+            print_error "make-dpkg.sh has a syntax error; no installation changes were made."
+            return 1
+        fi
+    elif has_packaged_install; then
+        print_error "$PKG_NAME is installed and owns the ASUS files."
+        print_error "Re-run with --dpkg to upgrade it, or remove it with 'sudo apt remove $PKG_NAME' first."
+        return 1
+    fi
+    return 0
 }
 
 version_lt() {
@@ -498,6 +540,10 @@ install_dependencies() {
         ninja-build \
         curl
 
+    if [[ "$USE_DPKG" == "1" ]]; then
+        sudo apt-get install -y dpkg-dev
+    fi
+
     # Bootstrap rustup from Ubuntu/Mint's authenticated APT repository. Avoid
     # replacing an existing rustup installation managed by the user.
     if ! command -v rustup &> /dev/null; then
@@ -578,6 +624,7 @@ remove_legacy_user_daemon() {
 install_gui_translations() {
     local source_dir="$1"
     local staging_dir="$2"
+    local staged_root="${3:-}"
     local catalog
     local language
 
@@ -587,8 +634,13 @@ install_gui_translations() {
         [[ "$language" != "en" ]] || continue
         mkdir -p "$staging_dir/$language"
         msgfmt -o "$staging_dir/$language/rog-control-center.mo" "$catalog"
-        sudo install -D -m 0644 "$staging_dir/$language/rog-control-center.mo" \
-            "/usr/share/locale/$language/LC_MESSAGES/rog-control-center.mo"
+        if [[ -n "$staged_root" ]]; then
+            install -D -m 0644 "$staging_dir/$language/rog-control-center.mo" \
+                "$staged_root/usr/share/locale/$language/LC_MESSAGES/rog-control-center.mo"
+        else
+            sudo install -D -m 0644 "$staging_dir/$language/rog-control-center.mo" \
+                "/usr/share/locale/$language/LC_MESSAGES/rog-control-center.mo"
+        fi
     done
 }
 
@@ -698,6 +750,49 @@ install_asusctl() {
     print_status "asusctl installed successfully."
 }
 
+# Build the same pinned source as the plain installer, then package and install
+# it so dpkg owns the files. The staging area is removed by the EXIT trap.
+install_asusctl_dpkg() {
+    local systemd_version normalized_unit unit deb_path
+
+    build_asusctl
+    cd "$BASE_DIR/asusctl-$ASUSCTL_VERSION"
+
+    SRC_DIR="$PWD"
+    # shellcheck source=make-dpkg.sh
+    source "$SCRIPT_DIR/make-dpkg.sh"
+
+    stage_install
+
+    # Normalize the staged copies, not the pinned source checkout, so a rerun
+    # does not mistake our own unit fixes for local source modifications.
+    systemd_version=$(systemctl --version | awk 'NR == 1 { print $2 }')
+    for unit in asusd.service asus-shutdown.service; do
+        normalized_unit="$STAGE_DIR/usr/lib/systemd/system/$unit.normalized"
+        prepare_supported_systemd_unit \
+            "$STAGE_DIR/usr/lib/systemd/system/$unit" \
+            "$normalized_unit" "$systemd_version"
+        mv -- "$normalized_unit" "$STAGE_DIR/usr/lib/systemd/system/$unit"
+    done
+
+    if [[ "$INSTALL_ROG_GUI" == "1" ]]; then
+        # Upstream may also stage cargo-built catalogs. Use the plain installer's
+        # msgfmt path so both modes ship the same verified translations.
+        install_gui_translations "./rog-control-center/translations" \
+            "$BASE_DIR/asusctl-$ASUSCTL_VERSION/target/installer-translations" \
+            "$STAGE_DIR"
+    fi
+
+    write_package_metadata "$PKG_VERSION" "$ASUSCTL_VERSION"
+    deb_path="$(build_deb "$PKG_VERSION")"
+    remove_legacy_user_daemon
+    install_deb "$deb_path"
+    warn_stale_gui "$ASUSCTL_VERSION"
+
+    cd "$BASE_DIR"
+    print_status "asusctl $PKG_VERSION installed successfully (managed by apt)."
+}
+
 # Install supergfxctl
 install_supergfxctl() {
     print_warning "Installing optional supergfxctl for a specialised GPU workflow."
@@ -730,28 +825,37 @@ install_supergfxctl() {
     print_status "supergfxctl installed successfully."
 }
 
-# Configure and start services
+# Check services, starting them directly only for unmanaged installs.
 configure_services() {
-    print_status "Configuring and starting systemd services..."
+    print_status "Checking systemd services..."
 
-    # asusd is a static D-Bus unit. An explicit restart is required on upgrades
-    # so the running process cannot remain on the previously installed binary.
+    # asusd is a static D-Bus unit. Plain installs restart it explicitly so the
+    # running process cannot remain on the previous binary. Package postinst owns
+    # service startup in --dpkg mode.
     if [ ! -f "/usr/lib/systemd/system/asusd.service" ]; then
         print_error "asusd.service not found. Installation may have failed."
         print_error "Expected unit file at /usr/lib/systemd/system/asusd.service."
         return 1
     fi
-    sudo systemctl restart asusd.service
-    print_status "asusd.service started with the newly installed binary."
+    if [[ "$USE_DPKG" == "1" ]]; then
+        print_status "asusd.service is managed by the package's postinst."
+    else
+        sudo systemctl restart asusd.service
+        print_status "asusd.service started with the newly installed binary."
+    fi
 
     # asus-shutdown applies queued GPU firmware settings safely during shutdown.
     if [ ! -f "/usr/lib/systemd/system/asus-shutdown.service" ]; then
         print_error "asus-shutdown.service not found. GPU mode changes cannot be applied safely."
         return 1
     fi
-    sudo systemctl enable asus-shutdown.service
-    sudo systemctl restart asus-shutdown.service
-    print_status "asus-shutdown.service enabled and started with the newly installed binary."
+    if [[ "$USE_DPKG" == "1" ]]; then
+        print_status "asus-shutdown.service is managed by the package's postinst."
+    else
+        sudo systemctl enable asus-shutdown.service
+        sudo systemctl restart asus-shutdown.service
+        print_status "asus-shutdown.service enabled and started with the newly installed binary."
+    fi
     
     if [[ "$INSTALL_SUPERGFXCTL" == "1" ]]; then
         # Enable and start the optional supergfxd service (system-level).
@@ -878,6 +982,10 @@ show_status() {
     else
         echo "• GUI application: Re-run installer with ASUS_INSTALL_ROG_GUI=1 to install 'rog-control-center'"
     fi
+    if [[ "$USE_DPKG" == "1" ]]; then
+        echo "• Installed package: dpkg-query -W $PKG_NAME"
+        echo "• Remove the package with: sudo apt remove $PKG_NAME"
+    fi
     echo "• Builds use rustup's stable toolchain without changing your existing default toolchain"
     echo "• Fan curve control depends on laptop model/firmware; inspect 'asusctl info --show-supported'."
     echo
@@ -894,14 +1002,44 @@ show_status() {
     fi
 }
 
+usage() {
+    echo "Usage: $(basename "$0") [--dpkg]"
+}
+
+parse_args() {
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --dpkg)
+                USE_DPKG=1
+                shift
+                ;;
+            --help|-h)
+                usage
+                exit 0
+                ;;
+            *)
+                print_error "Unknown option: $1"
+                usage >&2
+                trap - EXIT
+                exit 2
+                ;;
+        esac
+    done
+}
+
 # Main installation flow
 main() {
+    parse_args "$@"
     print_header
     print_status "Starting ASUS Linux tools installation..."
     print_status "Script version: $SCRIPT_VERSION"
+    if [[ "$USE_DPKG" == "1" ]]; then
+        print_status "Mode: .deb packaging (apt-managed), package version $PKG_VERSION"
+    fi
     echo
 
     validate_configuration
+    validate_install_mode
     check_system
     install_dependencies
     install_rust
@@ -910,7 +1048,11 @@ main() {
     else
         print_status "Skipping firmware updates (set ASUS_UPDATE_FIRMWARE=1 to enable)."
     fi
-    install_asusctl
+    if [[ "$USE_DPKG" == "1" ]]; then
+        install_asusctl_dpkg
+    else
+        install_asusctl
+    fi
     if [[ "$INSTALL_SUPERGFXCTL" == "1" ]]; then
         install_supergfxctl
     fi
