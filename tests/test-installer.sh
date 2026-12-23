@@ -26,11 +26,11 @@ assert_false() {
     fi
 }
 
-[[ "$ASUSCTL_VERSION" == "6.4.0" ]] || fail "unexpected asusctl version"
+[[ "$ASUSCTL_VERSION" == "6.5.0" ]] || fail "unexpected asusctl version"
 [[ "$SCRIPT_VERSION" == "22.3.3" ]] || fail "unexpected installer release version"
-[[ "$SUPPORTED_MINT_VERSION" == "22.3" ]] || fail "unexpected supported Mint release"
-[[ "$SUPPORTED_UBUNTU_VERSION" == "24.04" ]] || fail "unexpected supported Ubuntu release"
-[[ "$ASUSCTL_COMMIT" == "e6c1469ccf2a745c6a1aff763852df90066c6baa" ]] || fail "unexpected asusctl commit"
+[[ "${SUPPORTED_MINT_VERSIONS[*]}" == "22.3 27" ]] || fail "unexpected supported Mint release"
+[[ "${SUPPORTED_UBUNTU_VERSIONS[*]}" == "24.04 26.04" ]] || fail "unexpected supported Ubuntu release"
+[[ "$ASUSCTL_COMMIT" == "ec09e7629da3e4081d9c342e7f323e30158cccfd" ]] || fail "unexpected asusctl commit"
 [[ "$SUPERGFXCTL_VERSION" == "5.2.7" ]] || fail "unexpected supergfxctl version"
 [[ "$SUPERGFXCTL_COMMIT" == "a86383e1b2f32d4f87f8dd47f0d6b06690877c64" ]] || fail "unexpected supergfxctl commit"
 [[ "$SUPERGFXCTL_MIN_KERNEL" == "6.1" ]] || fail "unexpected supergfxctl kernel threshold"
@@ -50,9 +50,17 @@ if grep -Fq 'systemctl enable --now asusd.service' "$PROJECT_DIR/install-asus-li
     fail "enable --now does not restart an already-running asusd during an upgrade"
 fi
 
+if grep -Eq -- '-p asusd-user|install .*asusd-user' "$PROJECT_DIR/install-asus-linux.sh"; then
+    fail "the discontinued asusd-user daemon must not be built or installed"
+fi
+if ! grep -Eq '^[[:space:]]+gettext \\$' "$PROJECT_DIR/install-asus-linux.sh"; then
+    fail "asusctl builds need msgfmt from the gettext package"
+fi
+
 for managed_path in \
     /usr/bin/asusctl \
     /usr/bin/asusd \
+    /usr/bin/asusd-user \
     /usr/bin/asus-shutdown \
     /usr/bin/rog-control-center \
     /usr/bin/supergfxctl \
@@ -60,6 +68,7 @@ for managed_path in \
     /usr/lib/systemd/system/asusd.service \
     /usr/lib/systemd/system/asus-shutdown.service \
     /usr/lib/systemd/system/supergfxd.service \
+    /usr/lib/systemd/user/asusd-user.service \
     /usr/share/applications/org.opengamingcollective.rog-control-center.desktop \
     /usr/share/metainfo/org.opengamingcollective.rog-control-center.metainfo.xml; do
     grep -Fq "\"$managed_path\"" "$PROJECT_DIR/uninstall-asus-linux.sh" \
@@ -84,6 +93,10 @@ assert_false "build directories outside the account home must be rejected" valid
 BASE_DIR="$original_base_dir"
 assert_true "default configuration must be valid" validate_configuration
 
+expected_lock_hash="$ASUSCTL_LOCK_SHA256"
+actual_lock_hash=$(sha256sum "$PROJECT_DIR/assets/asusctl-$ASUSCTL_VERSION-Cargo.lock" | awk '{print $1}')
+[[ "$actual_lock_hash" == "$expected_lock_hash" ]] || fail "asusctl dependency-lock hash mismatch"
+
 expected_lock_hash="$SUPERGFXCTL_LOCK_SHA256"
 actual_lock_hash=$(sha256sum "$PROJECT_DIR/assets/supergfxctl-$SUPERGFXCTL_VERSION-Cargo.lock" | awk '{print $1}')
 [[ "$actual_lock_hash" == "$expected_lock_hash" ]] || fail "supergfxctl dependency-lock hash mismatch"
@@ -91,32 +104,24 @@ actual_lock_hash=$(sha256sum "$PROJECT_DIR/assets/supergfxctl-$SUPERGFXCTL_VERSI
 test_root=$(mktemp -d)
 trap 'rm -rf "$test_root"' EXIT
 
-# asusctl 6.4.0+ ships Cargo.lock in the upstream repo; the bundled lock asset
-# and install_verified_dependency_lock call are no longer used for asusctl.
-# re-enable if the lock is dropped upstream again.
-#
-# expected_lock_hash="$ASUSCTL_LOCK_SHA256"
-# actual_lock_hash=$(sha256sum "$PROJECT_DIR/assets/asusctl-$ASUSCTL_VERSION-Cargo.lock" | awk '{print $1}')
-# [[ "$actual_lock_hash" == "$expected_lock_hash" ]] || fail "asusctl dependency-lock hash mismatch"
-#
-# lock_destination="$test_root/Cargo.lock"
-# assert_true "bundled lock must pass verification" \
-#     install_verified_dependency_lock \
-#         "asusctl" \
-#         "asusctl-$ASUSCTL_VERSION-Cargo.lock" \
-#         "$ASUSCTL_LOCK_SHA256" \
-#         "https://example.invalid/unused" \
-#         "$lock_destination"
-# cmp -s "$PROJECT_DIR/assets/asusctl-$ASUSCTL_VERSION-Cargo.lock" "$lock_destination" \
-#     || fail "verified lock was not copied exactly"
-#
-# assert_false "an incorrect lock hash must be rejected" \
-#     install_verified_dependency_lock \
-#         "asusctl" \
-#         "asusctl-$ASUSCTL_VERSION-Cargo.lock" \
-#         "0000000000000000000000000000000000000000000000000000000000000000" \
-#         "https://example.invalid/unused" \
-#         "$lock_destination"
+lock_destination="$test_root/Cargo.lock"
+assert_true "bundled lock must pass verification" \
+    install_verified_dependency_lock \
+        "asusctl" \
+        "asusctl-$ASUSCTL_VERSION-Cargo.lock" \
+        "$ASUSCTL_LOCK_SHA256" \
+        "https://example.invalid/unused" \
+        "$lock_destination"
+cmp -s "$PROJECT_DIR/assets/asusctl-$ASUSCTL_VERSION-Cargo.lock" "$lock_destination" \
+    || fail "verified lock was not copied exactly"
+
+assert_false "an incorrect lock hash must be rejected" \
+    install_verified_dependency_lock \
+        "asusctl" \
+        "asusctl-$ASUSCTL_VERSION-Cargo.lock" \
+        "0000000000000000000000000000000000000000000000000000000000000000" \
+        "https://example.invalid/unused" \
+        "$lock_destination"
 
 unit_source="$test_root/upstream.service"
 unit_destination="$test_root/supported.service"
@@ -125,12 +130,17 @@ printf '%s\n' \
     'PrivateBPF=true' \
     'ProtectControlGroups=strict' \
     'ProtectSystem=strict' > "$unit_source"
-prepare_supported_systemd_unit "$unit_source" "$unit_destination"
+prepare_supported_systemd_unit "$unit_source" "$unit_destination" 255
 assert_false "unsupported PrivateBPF directive must be removed" grep -q '^PrivateBPF=' "$unit_destination"
 grep -q '^ProtectControlGroups=true$' "$unit_destination" \
     || fail "control-group protection was not normalized to a valid boolean"
 grep -q '^ProtectSystem=strict$' "$unit_destination" \
     || fail "unrelated systemd hardening directives must be preserved"
+prepare_supported_systemd_unit "$unit_source" "$unit_destination" 259
+cmp -s "$unit_source" "$unit_destination" \
+    || fail "systemd releases that support every directive must get the upstream unit unchanged"
+assert_false "an unknown systemd version must be rejected" \
+    prepare_supported_systemd_unit "$unit_source" "$unit_destination" ""
 
 mint_info="$test_root/linuxmint-info"
 os_release="$test_root/os-release"
@@ -139,6 +149,17 @@ assert_true "Mint 22.3 must be accepted" detect_supported_distribution "$mint_in
 [[ "$DETECTED_DISTRIBUTION" == "Linux Mint 22.3 Cinnamon" ]] \
     || fail "Mint release was not identified correctly"
 
+printf '%s\n' 'RELEASE=27' 'EDITION="Cinnamon"' > "$mint_info"
+assert_true "Mint 27 must be accepted" detect_supported_distribution "$mint_info" "$os_release"
+[[ "$DETECTED_DISTRIBUTION" == "Linux Mint 27 Cinnamon" ]] \
+    || fail "Mint 27 was not identified correctly"
+
+for unsupported_release in 22.2 27.1 2 "22.3 27" ""; do
+    printf 'RELEASE=%s\n' "$unsupported_release" > "$mint_info"
+    assert_false "Mint '$unsupported_release' must be rejected" \
+        detect_supported_distribution "$mint_info" "$os_release"
+done
+
 rm -f "$mint_info"
 printf '%s\n' 'ID=ubuntu' 'VERSION_ID="24.04"' > "$os_release"
 assert_true "Ubuntu 24.04 must be accepted" detect_supported_distribution "$mint_info" "$os_release"
@@ -146,6 +167,9 @@ assert_true "Ubuntu 24.04 must be accepted" detect_supported_distribution "$mint
     || fail "Ubuntu release was not identified correctly"
 
 printf '%s\n' 'ID=ubuntu' 'VERSION_ID="26.04"' > "$os_release"
+assert_true "Ubuntu 26.04 must be accepted" detect_supported_distribution "$mint_info" "$os_release"
+
+printf '%s\n' 'ID=ubuntu' 'VERSION_ID="25.10"' > "$os_release"
 assert_false "unvalidated Ubuntu releases must be rejected" \
     detect_supported_distribution "$mint_info" "$os_release"
 
@@ -165,25 +189,24 @@ expected_commit=$(git -C "$upstream" rev-parse HEAD)
 
 BASE_DIR="$test_root/build"
 mkdir -p "$BASE_DIR"
-prepare_source_checkout "component" "$upstream" "$expected_commit"
+prepare_source_checkout "component" "$upstream" "$expected_commit" "$ASUSCTL_LOCK_SHA256"
 actual_commit=$(git -C "$BASE_DIR/component" rev-parse HEAD)
 [[ "$actual_commit" == "$expected_commit" ]] || fail "pinned checkout selected the wrong commit"
 
-# asusctl 6.4.0+ ships Cargo.lock in the upstream repo; the bundled lock asset
-# and install_verified_dependency_lock call are no longer used for asusctl.
-# re-enable if the lock is dropped upstream again.
-#
-# install -m 0644 "$PROJECT_DIR/assets/asusctl-$ASUSCTL_VERSION-Cargo.lock" "$BASE_DIR/component/Cargo.lock"
-# assert_true "a rerun must accept the exact installer-supplied lock" \
-#     prepare_source_checkout "component" "$upstream" "$expected_commit" "$ASUSCTL_LOCK_SHA256"
-#
-# printf 'tampered lock\n' > "$BASE_DIR/component/Cargo.lock"
-# assert_false "a modified installer lock must not be overwritten" \
-#     prepare_source_checkout "component" "$upstream" "$expected_commit" "$ASUSCTL_LOCK_SHA256"
-# install -m 0644 "$PROJECT_DIR/assets/asusctl-$ASUSCTL_VERSION-Cargo.lock" "$BASE_DIR/component/Cargo.lock"
+install -m 0644 "$PROJECT_DIR/assets/asusctl-$ASUSCTL_VERSION-Cargo.lock" "$BASE_DIR/component/Cargo.lock"
+assert_true "a rerun must accept the exact installer-supplied lock" \
+    prepare_source_checkout "component" "$upstream" "$expected_commit" "$ASUSCTL_LOCK_SHA256"
+
+printf 'tampered lock\n' > "$BASE_DIR/component/Cargo.lock"
+assert_false "a modified installer lock must not be overwritten" \
+    prepare_source_checkout "component" "$upstream" "$expected_commit" "$ASUSCTL_LOCK_SHA256"
+superseded_lock_hash=$(sha256sum "$BASE_DIR/component/Cargo.lock" | awk '{print $1}')
+assert_true "a lock shipped by an earlier installer release must be accepted" \
+    prepare_source_checkout "component" "$upstream" "$expected_commit" "$ASUSCTL_LOCK_SHA256" "$superseded_lock_hash"
+install -m 0644 "$PROJECT_DIR/assets/asusctl-$ASUSCTL_VERSION-Cargo.lock" "$BASE_DIR/component/Cargo.lock"
 
 touch "$BASE_DIR/component/local-change"
 assert_false "dirty checkouts must not be overwritten" \
-    prepare_source_checkout "component" "$upstream" "$expected_commit"
+    prepare_source_checkout "component" "$upstream" "$expected_commit" "$ASUSCTL_LOCK_SHA256"
 
 echo "Installer unit tests passed."

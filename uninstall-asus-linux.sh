@@ -1,13 +1,13 @@
 #!/bin/bash
 
-# ASUS Linux Tools Uninstall Script for Linux Mint 22.3 and Ubuntu 24.04
+# ASUS Linux Tools Uninstall Script for Linux Mint 22.3/27 and Ubuntu 24.04/26.04
 # Version: 22.3.3
 #
 # This script removes asusctl, optional/legacy supergfxctl, and files managed
 # by install-asus-linux.sh. User-customised asusd settings are opt-in cleanup.
 #
 # Requirements:
-# - Linux Mint 22.3 or Ubuntu 24.04
+# - Linux Mint 22.3 or 27, or Ubuntu 24.04 or 26.04
 # - Sudo privileges
 # - Previously installed asusctl/supergfxctl via install-asus-linux.sh
 # 
@@ -97,7 +97,7 @@ validate_build_directory() {
 confirm_uninstall() {
     print_warning "This will remove files managed by the ASUS Linux tools installer:"
     echo "  • asusctl binaries and optional/legacy supergfxctl binaries"
-    echo "  • All systemd services (asusd, asus-shutdown, and optional supergfxd)"
+    echo "  • All systemd services (asusd, asus-shutdown, and legacy asusd-user or optional supergfxd)"
     echo "  • Configuration files and udev rules"
     echo "  • Desktop files and icons"
     echo "  • asusd runtime configuration directory (optional)"
@@ -116,6 +116,13 @@ confirm_uninstall() {
 stop_services() {
     print_status "Stopping and disabling ASUS services..."
     
+    # Installed by releases up to 22.3.3 (user-level)
+    if systemctl --user cat asusd-user.service &> /dev/null; then
+        systemctl --user stop asusd-user.service 2>/dev/null || true
+        systemctl --user disable asusd-user.service 2>/dev/null || true
+        print_status "✓ asusd-user.service stopped and disabled."
+    fi
+
     if systemctl cat asus-shutdown.service &> /dev/null; then
         sudo systemctl stop asus-shutdown.service 2>/dev/null || true
         sudo systemctl disable asus-shutdown.service 2>/dev/null || true
@@ -148,6 +155,7 @@ remove_binaries() {
     local binaries=(
         "/usr/bin/asusctl"
         "/usr/bin/asusd"
+        "/usr/bin/asusd-user"
         "/usr/bin/asus-shutdown"
         "/usr/bin/rog-control-center"
         "/usr/bin/supergfxctl"
@@ -170,6 +178,7 @@ remove_service_files() {
         "/usr/lib/systemd/system/asusd.service"
         "/usr/lib/systemd/system/asus-shutdown.service"
         "/usr/lib/systemd/system/supergfxd.service"
+        "/usr/lib/systemd/user/asusd-user.service"
         "/usr/lib/systemd/system-preset/supergfxd.preset"
     )
     
@@ -234,27 +243,6 @@ remove_asusd_config() {
         fi
     else
         print_status "✓ No asusd configuration directory found."
-    fi
-}
-
-# Restore power-profiles-daemon if the installer disabled it
-restore_power_profiles_daemon() {
-    if ! dpkg-query -W -f='${db:Status-Abbrev}' power-profiles-daemon 2>/dev/null | grep -q '^ii'; then
-        return 0
-    fi
-
-    if systemctl is-enabled --quiet power-profiles-daemon.service 2>/dev/null; then
-        return 0
-    fi
-
-    echo
-    print_status "power-profiles-daemon is installed but disabled."
-    print_status "The installer may have disabled it to avoid conflicts with asusd."
-    if prompt_yes_no "Re-enable power-profiles-daemon now that asusd is removed? (y/N): "; then
-        sudo systemctl enable --now power-profiles-daemon.service
-        print_status "✓ power-profiles-daemon re-enabled and started."
-    else
-        print_status "power-profiles-daemon left disabled."
     fi
 }
 
@@ -341,6 +329,14 @@ remove_desktop_files() {
         fi
     done
     
+    local translation
+    for translation in /usr/share/locale/*/LC_MESSAGES/rog-control-center.mo; do
+        if [ -f "$translation" ]; then
+            sudo rm -f "$translation"
+            print_status "✓ Removed $translation"
+        fi
+    done
+
     # Update icon cache
     sudo gtk-update-icon-cache /usr/share/icons/hicolor/ 2>/dev/null || true
 }
@@ -374,6 +370,7 @@ verify_removal() {
     local binary_paths=(
         "/usr/bin/asusctl"
         "/usr/bin/asusd"
+        "/usr/bin/asusd-user"
         "/usr/bin/asus-shutdown"
         "/usr/bin/supergfxctl"
         "/usr/bin/supergfxd"
@@ -462,7 +459,6 @@ main() {
     remove_config_files
     remove_asusd_config
     remove_nouveau_blacklist
-    restore_power_profiles_daemon
     remove_desktop_files
     remove_build_dirs
     

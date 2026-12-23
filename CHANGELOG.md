@@ -7,6 +7,31 @@ and this project follows Linux Mint release versioning with patch numbers.
 
 ## [Unreleased]
 
+### Added
+- Support Linux Mint 27 and its Ubuntu 26.04 base alongside Linux Mint 22.3 and Ubuntu 24.04.
+- Installer: install the ROG Control Center translations, and remove them on uninstall.
+- Installer: warn when `power-profiles-daemon` is running, with both ways to resolve the conflict described in the README.
+- CI: build the pinned asusctl release on Ubuntu 24.04 and 26.04 with the installer's own steps.
+
+### Changed
+- Update asusctl to stable release 6.5.0 (`ec09e762`).
+- Installer: install `gettext`, which asusctl needs to build since 6.4.0.
+- Keep the upstream systemd hardening unchanged on systemd 258 and newer.
+
+### Removed
+- Stop building and installing `asusd-user`. Upstream no longer develops it. Upgrades remove the copy installed by earlier releases, and the uninstaller still cleans it up.
+
+### Fixed
+- Installer: check for conflicting packages and supergfxctl groups without a pipe that could fail at random.
+- CI: make the forbidden-pattern security checks fail the job when they find a match.
+
+### Security
+- Update dependencies with RustSec advisories in both Cargo locks, including `pulldown-cmark`, `serde_json`, and `url` for asusctl and `serde_json` for supergfxctl.
+
+### Thanks
+- Thanks to @1-Archit-1 for the asusctl update and power profile report in PR #13 and the `asusd-user` removal in PR #14.
+- Thanks to @RicardoG1981 for requesting Linux Mint 27 support in issue #15.
+
 ## [22.3.3] - 2026-08-09
 
 ### Added
