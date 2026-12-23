@@ -64,7 +64,7 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           # The README downloads these through releases/latest/download
-          cp install-asus-linux.sh uninstall-asus-linux.sh release-assets/
+          cp install-asus-linux.sh uninstall-asus-linux.sh make-dpkg.sh release-assets/
           # Create a clean archive without .git directory
           git archive --format=tar.gz --prefix="asus-linux-mint-$VERSION/" HEAD > "release-assets/asus-linux-mint-$VERSION.tar.gz"
           git archive --format=zip --prefix="asus-linux-mint-$VERSION/" HEAD > "release-assets/asus-linux-mint-$VERSION.zip"
@@ -107,9 +107,16 @@ jobs:
             ./install-asus-linux.sh
             ```
             
+            ### Optional: apt-managed package
+            Download `make-dpkg.sh` from the same release into the same directory, then run:
+            ```bash
+            ./install-asus-linux.sh --dpkg
+            ```
+
             ## What's Included
             
             - `install-asus-linux.sh` - Main installation script
+            - `make-dpkg.sh`: packaging library required by `--dpkg`
             - `uninstall-asus-linux.sh` - Installer-managed file cleanup script
             - Full documentation and examples
             

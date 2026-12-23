@@ -7,6 +7,15 @@ and this project follows Linux Mint release versioning with patch numbers.
 
 ## [Unreleased]
 
+### Added
+- Installer: add `--dpkg` mode. The `asusctl-ogc` package uses a Debian revision so dpkg tracks installed files.
+- Uninstaller: detect `asusctl-ogc` and remove it with `apt-get` before cleaning legacy and optional files.
+
+### Fixed
+- Installer: check `make-dpkg.sh` before dependencies or builds. Refuse plain installation over an apt-managed install.
+- Packaging: exclude `asusd-user` and include compiled GUI translations.
+- Packaging: normalize staged systemd units and stop `asus-shutdown` during package removal.
+
 ## [27.0.0] - 2026-12-23
 
 **Not yet tested on a laptop.** This release builds, installs, and uninstalls cleanly in Ubuntu 24.04 and 26.04 containers, but the ASUS services have not been run on real hardware with asusctl 6.5.0 or Linux Mint 27. Linux Mint 22.3 users who prefer the hardware-tested version can stay on 22.3.3. Please report your laptop model and result in issue #15.

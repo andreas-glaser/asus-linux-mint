@@ -37,6 +37,8 @@ assert_false() {
 [[ "$ASUS_ARMOURY_MIN_KERNEL" == "6.19" ]] || fail "unexpected asus-armoury kernel threshold"
 [[ "$INSTALL_SUPERGFXCTL" == "0" ]] || fail "supergfxctl must default to disabled"
 [[ "$UPDATE_FIRMWARE" == "0" ]] || fail "firmware updates must default to disabled"
+[[ "$USE_DPKG" == "0" ]] || fail "plain installation must remain the default"
+[[ "$PKG_VERSION" == "6.5.0-1" ]] || fail "package version must include its Debian revision"
 if grep -Eq 'apt install .*linux-(generic|image|headers)' "$PROJECT_DIR/install-asus-linux.sh"; then
     fail "installer must leave kernel management to Linux Mint"
 fi
@@ -219,5 +221,70 @@ install -m 0644 "$PROJECT_DIR/assets/asusctl-$ASUSCTL_VERSION-Cargo.lock" "$BASE
 touch "$BASE_DIR/component/local-change"
 assert_false "dirty checkouts must not be overwritten" \
     prepare_source_checkout "component" "$upstream" "$expected_commit" "$ASUSCTL_LOCK_SHA256"
+
+parse_args --dpkg
+[[ "$USE_DPKG" == "1" ]] || fail "--dpkg did not select package mode"
+USE_DPKG=0
+rc=0
+output=$("$PROJECT_DIR/install-asus-linux.sh" --unknown 2>&1) || rc=$?
+[[ $rc -eq 2 ]] || fail "unknown options must exit with status 2"
+[[ "$output" != *"Installation failed."* ]] \
+    || fail "a usage error must not print the installation-failure trap"
+
+original_script_dir="$SCRIPT_DIR"
+SCRIPT_DIR="$test_root/missing"
+USE_DPKG=1
+assert_false "package mode must reject a missing make-dpkg.sh before building" validate_install_mode
+SCRIPT_DIR="$PROJECT_DIR"
+assert_true "package mode must accept the adjacent packaging library" validate_install_mode
+mkdir -p "$test_root/bad-library"
+printf 'if then\n' > "$test_root/bad-library/make-dpkg.sh"
+SCRIPT_DIR="$test_root/bad-library"
+assert_false "package mode must reject an invalid packaging library before building" validate_install_mode
+SCRIPT_DIR="$PROJECT_DIR"
+
+dpkg-query() {
+    printf '%s\n' "$MOCK_DPKG_STATUS"
+}
+for MOCK_DPKG_STATUS in \
+    "install ok installed" \
+    "install ok unpacked" \
+    "install ok half-configured" \
+    "hold ok installed"; do
+    USE_DPKG=0
+    assert_false "plain mode must refuse dpkg state: $MOCK_DPKG_STATUS" validate_install_mode
+done
+MOCK_DPKG_STATUS="install ok installed"
+USE_DPKG=1
+assert_true "package mode must allow upgrading the same package" validate_install_mode
+MOCK_DPKG_STATUS="deinstall ok config-files"
+USE_DPKG=0
+assert_true "residual package configuration must not block a plain install" validate_install_mode
+unset -f dpkg-query
+USE_DPKG=0
+SCRIPT_DIR="$original_script_dir"
+
+translations="$test_root/translations"
+mkdir -p "$translations/it" "$translations/en"
+printf 'msgid "test"\nmsgstr "test"\n' > "$translations/it/rog-control-center.po"
+printf 'msgid "test"\nmsgstr ""\n' > "$translations/en/rog-control-center.po"
+msgfmt() {
+    local output=""
+    while [[ $# -gt 0 ]]; do
+        if [[ "$1" == "-o" ]]; then
+            output="$2"
+            shift 2
+        else
+            shift
+        fi
+    done
+    printf 'mock catalog\n' > "$output"
+}
+install_gui_translations "$translations" "$test_root/compiled-translations" "$test_root/staged"
+[[ -f "$test_root/staged/usr/share/locale/it/LC_MESSAGES/rog-control-center.mo" ]] \
+    || fail "package staging must include compiled GUI translations"
+[[ ! -e "$test_root/staged/usr/share/locale/en/LC_MESSAGES/rog-control-center.mo" ]] \
+    || fail "the empty English template must not be installed"
+unset -f msgfmt
 
 echo "Installer unit tests passed."

@@ -5,6 +5,7 @@ An automated installer for [asusctl](https://github.com/OpenGamingCollective/asu
 ## 🚀 Features
 
 - **Pinned installation** of asusctl 6.5.0 with a hash-verified dependency lock
+- **Optional apt packaging** through `--dpkg`, with dpkg owning the installed files
 - **Optional system firmware updates** via fwupd
 - **Kernel compatibility checking** without changing installed kernels
 - **Build dependency installation** limited to packages used by the selected components
@@ -44,6 +45,24 @@ chmod +x install-asus-linux.sh
 ```
 
 Reviewing the downloaded script is important because the installer uses `sudo` to add system services and hardware-control tools.
+
+### Optional: install as an apt-managed package
+
+Use `--dpkg` to install the same pinned build as `asusctl-ogc` instead of copying files manually. The Debian revision (`6.5.0-1`) lets you fix packaging without releasing a new asusctl version. The installer stores the package in `packages/` below the build directory. `/etc/asusd` stays outside the package, so upgrades and removal preserve your settings.
+
+`--dpkg` requires `make-dpkg.sh` beside the installer. Download both scripts from the same release:
+
+```bash
+curl --proto '=https' --tlsv1.2 -fLo install-asus-linux.sh \
+  https://github.com/andreas-glaser/asus-linux-mint/releases/latest/download/install-asus-linux.sh
+curl --proto '=https' --tlsv1.2 -fLo make-dpkg.sh \
+  https://github.com/andreas-glaser/asus-linux-mint/releases/latest/download/make-dpkg.sh
+less install-asus-linux.sh make-dpkg.sh
+chmod +x install-asus-linux.sh
+./install-asus-linux.sh --dpkg
+```
+
+The installer checks for the library before installing dependencies or building. If `asusctl-ogc` is already installed, the plain installer stops instead of overwriting dpkg-owned files. Use `--dpkg` to upgrade it, or remove it with `sudo apt-get remove asusctl-ogc` first.
 
 ### Alternative Downloader
 
@@ -180,6 +199,7 @@ chmod +x uninstall-asus-linux.sh
 
 ### What Gets Removed
 - Installer-managed ASUS Linux tool binaries
+- The `asusctl-ogc` package, when present. Removal uses `apt-get`
 - Installer-managed system services and integration files
 - Desktop applications and icons
 - Optional: legacy nouveau blacklist configuration created by older releases
