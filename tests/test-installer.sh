@@ -98,8 +98,17 @@ actual_lock_hash=$(sha256sum "$PROJECT_DIR/assets/asusctl-$ASUSCTL_VERSION-Cargo
 [[ "$actual_lock_hash" == "$expected_lock_hash" ]] || fail "asusctl dependency-lock hash mismatch"
 
 expected_lock_hash="$SUPERGFXCTL_LOCK_SHA256"
-actual_lock_hash=$(sha256sum "$PROJECT_DIR/assets/supergfxctl-$SUPERGFXCTL_VERSION-Cargo.lock" | awk '{print $1}')
+actual_lock_hash=$(sha256sum "$PROJECT_DIR/assets/${SUPERGFXCTL_LOCK_URL##*/}" | awk '{print $1}')
 [[ "$actual_lock_hash" == "$expected_lock_hash" ]] || fail "supergfxctl dependency-lock hash mismatch"
+
+# Release 22.3.3 downloads these from the main branch and verifies their hashes.
+while read -r released_hash released_lock; do
+    actual_lock_hash=$(sha256sum "$PROJECT_DIR/assets/$released_lock" | awk '{print $1}')
+    [[ "$actual_lock_hash" == "$released_hash" ]] || fail "published lock $released_lock was changed or removed"
+done <<'EOF'
+92f9f3635b2522c8e407712fe1962ee1d41f46f96827482f31dac57afa821237 asusctl-6.3.11-Cargo.lock
+88136ef5d9d64bc023ef6e4504b95c75e5bfb26c55a5fb0299f739a06c6e1ecd supergfxctl-5.2.7-Cargo.lock
+EOF
 
 test_root=$(mktemp -d)
 trap 'rm -rf "$test_root"' EXIT

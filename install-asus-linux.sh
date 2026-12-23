@@ -32,6 +32,9 @@ SCRIPT_VERSION="22.3.3"
 SUPPORTED_MINT_VERSIONS=("22.3" "27")
 SUPPORTED_UBUNTU_VERSIONS=("24.04" "26.04")
 
+# Released installers download their lock from the main branch, so never change or
+# remove a published lock in assets/. Add a new file for every update instead.
+#
 # Pinned upstream revisions. Keeping these immutable prevents an upstream branch
 # change from silently becoming privileged code on user systems.
 ASUSCTL_VERSION="6.5.0"
@@ -47,7 +50,7 @@ SUPERGFXCTL_REPO="https://gitlab.com/asus-linux/supergfxctl.git"
 SUPERGFXCTL_LOCK_SHA256="7e47716bc39e2923fd06bdf3df2d16d8492dc5e1cd7b8b7faa413b5dd034f7ff"
 # Lock shipped up to 22.3.3; a rerun may still find it in the build directory.
 SUPERGFXCTL_SUPERSEDED_LOCK_SHA256="88136ef5d9d64bc023ef6e4504b95c75e5bfb26c55a5fb0299f739a06c6e1ecd"
-SUPERGFXCTL_LOCK_URL="https://raw.githubusercontent.com/andreas-glaser/asus-linux-mint/main/assets/supergfxctl-5.2.7-Cargo.lock"
+SUPERGFXCTL_LOCK_URL="https://raw.githubusercontent.com/andreas-glaser/asus-linux-mint/main/assets/supergfxctl-5.2.7-r2-Cargo.lock"
 
 # Upstream kernel thresholds for specific components/features.
 SUPERGFXCTL_MIN_KERNEL="6.1"
@@ -702,7 +705,7 @@ install_supergfxctl() {
         "$SUPERGFXCTL_LOCK_SHA256" "$SUPERGFXCTL_SUPERSEDED_LOCK_SHA256"
     install_verified_dependency_lock \
         "supergfxctl" \
-        "supergfxctl-$SUPERGFXCTL_VERSION-Cargo.lock" \
+        "${SUPERGFXCTL_LOCK_URL##*/}" \
         "$SUPERGFXCTL_LOCK_SHA256" \
         "$SUPERGFXCTL_LOCK_URL" \
         "$BASE_DIR/supergfxctl-$SUPERGFXCTL_VERSION/Cargo.lock"
