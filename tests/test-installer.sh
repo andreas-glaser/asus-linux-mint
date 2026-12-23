@@ -27,7 +27,7 @@ assert_false() {
 }
 
 [[ "$ASUSCTL_VERSION" == "6.5.0" ]] || fail "unexpected asusctl version"
-[[ "$SCRIPT_VERSION" == "22.3.3" ]] || fail "unexpected installer release version"
+[[ "$SCRIPT_VERSION" == "27.0.0" ]] || fail "unexpected installer release version"
 [[ "${SUPPORTED_MINT_VERSIONS[*]}" == "22.3 27" ]] || fail "unexpected supported Mint release"
 [[ "${SUPPORTED_UBUNTU_VERSIONS[*]}" == "24.04 26.04" ]] || fail "unexpected supported Ubuntu release"
 [[ "$ASUSCTL_COMMIT" == "ec09e7629da3e4081d9c342e7f323e30158cccfd" ]] || fail "unexpected asusctl commit"
@@ -101,13 +101,15 @@ expected_lock_hash="$SUPERGFXCTL_LOCK_SHA256"
 actual_lock_hash=$(sha256sum "$PROJECT_DIR/assets/${SUPERGFXCTL_LOCK_URL##*/}" | awk '{print $1}')
 [[ "$actual_lock_hash" == "$expected_lock_hash" ]] || fail "supergfxctl dependency-lock hash mismatch"
 
-# Release 22.3.3 downloads these from the main branch and verifies their hashes.
+# Releases 22.3.3 and 27.0.0 download these from the main branch and verify them.
 while read -r released_hash released_lock; do
     actual_lock_hash=$(sha256sum "$PROJECT_DIR/assets/$released_lock" | awk '{print $1}')
     [[ "$actual_lock_hash" == "$released_hash" ]] || fail "published lock $released_lock was changed or removed"
 done <<'EOF'
 92f9f3635b2522c8e407712fe1962ee1d41f46f96827482f31dac57afa821237 asusctl-6.3.11-Cargo.lock
 88136ef5d9d64bc023ef6e4504b95c75e5bfb26c55a5fb0299f739a06c6e1ecd supergfxctl-5.2.7-Cargo.lock
+7bbfd094e0acc4a35022ae51376e45e75c33093a178c155c02b56cd546df52c1 asusctl-6.5.0-Cargo.lock
+7e47716bc39e2923fd06bdf3df2d16d8492dc5e1cd7b8b7faa413b5dd034f7ff supergfxctl-5.2.7-r2-Cargo.lock
 EOF
 
 test_root=$(mktemp -d)

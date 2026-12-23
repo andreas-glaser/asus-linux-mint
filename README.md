@@ -37,7 +37,7 @@ CI builds the complete pinned source in clean Ubuntu 24.04 and 26.04 environment
 
 ```bash
 curl --proto '=https' --tlsv1.2 -fLo install-asus-linux.sh \
-  https://raw.githubusercontent.com/andreas-glaser/asus-linux-mint/main/install-asus-linux.sh
+  https://github.com/andreas-glaser/asus-linux-mint/releases/latest/download/install-asus-linux.sh
 less install-asus-linux.sh
 chmod +x install-asus-linux.sh
 ./install-asus-linux.sh
@@ -50,7 +50,7 @@ Reviewing the downloaded script is important because the installer uses `sudo` t
 ```bash
 # Download the script
 wget --https-only -O install-asus-linux.sh \
-  https://raw.githubusercontent.com/andreas-glaser/asus-linux-mint/main/install-asus-linux.sh
+  https://github.com/andreas-glaser/asus-linux-mint/releases/latest/download/install-asus-linux.sh
 
 # Make it executable
 chmod +x install-asus-linux.sh
@@ -158,7 +158,7 @@ sudo journalctl -u asus-shutdown.service -f
 
 ```bash
 curl --proto '=https' --tlsv1.2 -fLo uninstall-asus-linux.sh \
-  https://raw.githubusercontent.com/andreas-glaser/asus-linux-mint/main/uninstall-asus-linux.sh
+  https://github.com/andreas-glaser/asus-linux-mint/releases/latest/download/uninstall-asus-linux.sh
 less uninstall-asus-linux.sh
 chmod +x uninstall-asus-linux.sh
 ./uninstall-asus-linux.sh
@@ -169,7 +169,7 @@ chmod +x uninstall-asus-linux.sh
 ```bash
 # Download the uninstall script
 wget --https-only -O uninstall-asus-linux.sh \
-  https://raw.githubusercontent.com/andreas-glaser/asus-linux-mint/main/uninstall-asus-linux.sh
+  https://github.com/andreas-glaser/asus-linux-mint/releases/latest/download/uninstall-asus-linux.sh
 
 # Make it executable
 chmod +x uninstall-asus-linux.sh

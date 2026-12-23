@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # ASUS Linux Tools Installation Script for Linux Mint 22.3/27 and Ubuntu 24.04/26.04
-# Version: 22.3.3
+# Version: 27.0.0
 #
 # This script installs a tested asusctl release for ASUS laptops.
 # supergfxctl is available only as an explicit opt-in for specialised use cases.
@@ -15,7 +15,7 @@
 # 
 # Usage (review before running because this script uses sudo):
 #   curl --proto '=https' --tlsv1.2 -fLo install-asus-linux.sh \
-#     https://raw.githubusercontent.com/andreas-glaser/asus-linux-mint/main/install-asus-linux.sh
+#     https://github.com/andreas-glaser/asus-linux-mint/releases/latest/download/install-asus-linux.sh
 #   less install-asus-linux.sh
 #   chmod +x install-asus-linux.sh
 #   ./install-asus-linux.sh
@@ -28,7 +28,7 @@
 set -euo pipefail
 
 # Script configuration
-SCRIPT_VERSION="22.3.3"
+SCRIPT_VERSION="27.0.0"
 SUPPORTED_MINT_VERSIONS=("22.3" "27")
 SUPPORTED_UBUNTU_VERSIONS=("24.04" "26.04")
 

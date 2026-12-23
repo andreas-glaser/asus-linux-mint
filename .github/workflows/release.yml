@@ -62,15 +62,17 @@ jobs:
           VERSION: ${{ steps.get_version.outputs.VERSION }}
         run: |
           set -euo pipefail
-          # Create a clean archive without .git directory
           mkdir -p release-assets
+          # The README downloads these through releases/latest/download
+          cp install-asus-linux.sh uninstall-asus-linux.sh release-assets/
+          # Create a clean archive without .git directory
           git archive --format=tar.gz --prefix="asus-linux-mint-$VERSION/" HEAD > "release-assets/asus-linux-mint-$VERSION.tar.gz"
           git archive --format=zip --prefix="asus-linux-mint-$VERSION/" HEAD > "release-assets/asus-linux-mint-$VERSION.zip"
 
       - name: Generate checksums
         run: |
           cd release-assets
-          sha256sum *.tar.gz *.zip > checksums.txt
+          sha256sum *.tar.gz *.zip *.sh > checksums.txt
           cat checksums.txt
 
       - name: Create GitHub Release
