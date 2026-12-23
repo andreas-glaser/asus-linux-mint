@@ -7,6 +7,10 @@ and this project follows Linux Mint release versioning with patch numbers.
 
 ## [Unreleased]
 
+## [27.0.0] - 2026-12-23
+
+**Not yet tested on a laptop.** This release builds, installs, and uninstalls cleanly in Ubuntu 24.04 and 26.04 containers, but the ASUS services have not been run on real hardware with asusctl 6.5.0 or Linux Mint 27. Linux Mint 22.3 users who prefer the hardware-tested version can stay on 22.3.3. Please report your laptop model and result in issue #15.
+
 ### Added
 - Support Linux Mint 27 and its Ubuntu 26.04 base alongside Linux Mint 22.3 and Ubuntu 24.04.
 - Installer: install the ROG Control Center translations, and remove them on uninstall.
@@ -15,6 +19,7 @@ and this project follows Linux Mint release versioning with patch numbers.
 
 ### Changed
 - Update asusctl to stable release 6.5.0 (`ec09e762`).
+- README: download the scripts from the latest release instead of the `main` branch. Releases now include both scripts and their checksums.
 - Installer: install `gettext`, which asusctl needs to build since 6.4.0.
 - Keep the upstream systemd hardening unchanged on systemd 258 and newer.
 

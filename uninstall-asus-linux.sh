@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # ASUS Linux Tools Uninstall Script for Linux Mint 22.3/27 and Ubuntu 24.04/26.04
-# Version: 22.3.3
+# Version: 27.0.0
 #
 # This script removes asusctl, optional/legacy supergfxctl, and files managed
 # by install-asus-linux.sh. User-customised asusd settings are opt-in cleanup.
@@ -13,7 +13,7 @@
 # 
 # Usage (review before running because this script uses sudo):
 #   curl --proto '=https' --tlsv1.2 -fLo uninstall-asus-linux.sh \
-#     https://raw.githubusercontent.com/andreas-glaser/asus-linux-mint/main/uninstall-asus-linux.sh
+#     https://github.com/andreas-glaser/asus-linux-mint/releases/latest/download/uninstall-asus-linux.sh
 #   less uninstall-asus-linux.sh
 #   chmod +x uninstall-asus-linux.sh
 #   ./uninstall-asus-linux.sh
@@ -23,7 +23,7 @@
 set -euo pipefail
 
 # Script configuration
-SCRIPT_VERSION="22.3.3"
+SCRIPT_VERSION="27.0.0"
 ACCOUNT_HOME=$(getent passwd "$(id -u)" | cut -d: -f6)
 BASE_DIR="${ASUS_BUILD_DIR:-$ACCOUNT_HOME/.local/src/asus-linux}"
 

@@ -7,7 +7,7 @@ PROJECT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 # shellcheck disable=SC1091
 source "$PROJECT_DIR/uninstall-asus-linux.sh"
 
-[[ "$SCRIPT_VERSION" == "22.3.3" ]] || {
+[[ "$SCRIPT_VERSION" == "27.0.0" ]] || {
     echo "FAIL: unexpected uninstaller release version" >&2
     exit 1
 }
